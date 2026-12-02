@@ -27,8 +27,8 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 	*/
 
 	const APINAME = "ScriptCards";
-	const APIVERSION = "3.0.25a-beacon-experimental.139 EXPERIMENTAL";
-	const NUMERIC_VERSION = "300251"
+	const APIVERSION = "3.0.26-beacon-experimental.139 EXPERIMENTAL";
+	const NUMERIC_VERSION = "300260"
 	const APIAUTHOR = "Kurt Jaegers";
 	const debugMode = false;
 
@@ -1717,9 +1717,7 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 						cardWork = cardWork.replaceAll("!{!{", "{{").replaceAll("!}!}", "}}");
 						//var cardLines = cardWork[0].substring(2, cardWork[0].length - 3).split("--")
 						if ((cardWork.indexOf("$}") > -1) && (cardWork.indexOf("${") > -1)) {
-							cardLines = cardWork
-								.substring(2, cardWork.length - 3)
-								.split(/--(?=(?:(?:(?!\$\{|\$\})[\s\S])*\$\{(?:(?!\$\{|\$\})[\s\S])*\$\})*(?:(?!\$\{|\$\})[\s\S])*$)/);
+							cardLines = splitOutsideProtectedBlocks(cardWork.substring(2, cardWork.length - 3), /--/);
 						} else {
 							cardLines = cardWork.split("--");
 						}
@@ -2491,11 +2489,9 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 		if (content === undefined) { return content }
 		if (!(typeof content.match == 'function')) { return content }
 		content = content.replace(/\[&zwnj;/g, "[")
-		var rexMatch;
-		rexMatch = /(?=(?:(?:(?!\$\{|\$\})[\s\S])*\$\{(?:(?!\$\{|\$\})[\s\S])*\$\})*(?:(?!\$\{|\$\})[\s\S])*$)\[(?:[\$&@%\*~=:\?^])[^\[\]]*?(?!\.+[\[])(\])/g
-		//while (content.match(/\[(?:[\$|\&|\@|\%|\*|\~|\=|\:|\?])[^\[\]]*?(?!\.+[\[])(\])/g) != null) {
-		while (content.match(rexMatch) != null) {
-			var thisMatch = content.match(rexMatch)[0];
+		var referenceMatch;
+		while ((referenceMatch = findFirstVariableReference(content)) != null) {
+			var thisMatch = referenceMatch.text;
 			var replacement = "";
 			switch (thisMatch.charAt(1)) {
 				case "&":
@@ -3207,7 +3203,9 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 					break;
 			}
 
-			content = content.replace(thisMatch, replacement);
+			// Replace by position so an identical reference inside a ${ ... $} block is never
+			// substituted, and so "$" sequences in the value are inserted literally.
+			content = content.substring(0, referenceMatch.index) + replacement + content.substring(referenceMatch.index + thisMatch.length);
 
 			failCount++;
 			if (failCount > failLimit) return content;
@@ -3217,6 +3215,49 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 
 	function stripEscapmentMarkers(content) {
 		return content.replaceAll("${", "").replaceAll("$}", "");
+	}
+
+	// Returns a copy of text with every ${ ... $} protected block replaced by spaces of
+	// the same length, so character positions in the masked copy line up with the
+	// original. Searching the masked copy finds only text outside protected blocks,
+	// in a single linear pass (no per-position lookahead to the end of the string).
+	function maskProtectedBlocks(text) {
+		if (typeof text !== "string" || text.indexOf("${") < 0) {
+			return text;
+		}
+		return text.replace(/\$\{[\s\S]*?\$\}/g, (block) => " ".repeat(block.length));
+	}
+
+	// Splits text on separatorPattern, ignoring separators inside ${ ... $} blocks.
+	// separatorPattern must not contain capture groups.
+	function splitOutsideProtectedBlocks(text, separatorPattern) {
+		const masked = maskProtectedBlocks(text);
+		if (masked === text) {
+			return text.split(separatorPattern);
+		}
+		const flags = separatorPattern.flags.includes("g") ? separatorPattern.flags : `${separatorPattern.flags}g`;
+		const separator = new RegExp(separatorPattern.source, flags);
+		const parts = [];
+		let lastIndex = 0;
+		let match;
+		while ((match = separator.exec(masked)) !== null) {
+			if (match[0].length === 0) {
+				separator.lastIndex++;
+				continue;
+			}
+			parts.push(text.substring(lastIndex, match.index));
+			lastIndex = match.index + match[0].length;
+		}
+		parts.push(text.substring(lastIndex));
+		return parts;
+	}
+
+	const variableReferencePattern = /\[(?:[\$&@%\*~=:\?^])[^\[\]]*?(?!\.+[\[])(\])/;
+
+	// Finds the first [...] variable reference that is not inside a ${ ... $} block.
+	function findFirstVariableReference(content) {
+		const match = variableReferencePattern.exec(maskProtectedBlocks(content));
+		return match ? { index: match.index, text: content.substr(match.index, match[0].length) } : null;
 	}
 
 	function getLineTag(line, linenum, logerror) {
@@ -5491,8 +5532,7 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 									break;
 
 								case "t": {
-									let regexSplit = /\|(?=(?:[^"]*"[^"]*")*[^"]*$)(?=(?:(?:(?!\$\{|\$\})[\s\S])*\$\{(?:(?!\$\{|\$\})[\s\S])*\$\})*(?:(?!\$\{|\$\})[\s\S])*$)/
-									let settings = thisContent.split(regexSplit);
+									let settings = splitOutsideProtectedBlocks(thisContent, /\|(?=(?:[^"]*"[^"]*")*[^"]*$)/);
 									let tProps = {}
 									if (settings) {
 										for (let x = 0; x < settings.length; x++) {
@@ -5789,9 +5829,7 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 							var tokenID = thisTag.substring(3);
 							if (tokenID.toLowerCase() == "s" && cardParameters.sourcetoken) { tokenID = cardParameters.sourcetoken; }
 							if (tokenID.toLowerCase() == "t" && cardParameters.targettoken) { tokenID = cardParameters.targettoken; }
-							let regexSplit = /\|(?=(?:[^"]*"[^"]*")*[^"]*$)(?=(?:(?:(?!\$\{|\$\})[\s\S])*\$\{(?:(?!\$\{|\$\})[\s\S])*\$\})*(?:(?!\$\{|\$\})[\s\S])*$)/
-							let settings = thisContent.split(regexSplit);
-							log(`Settings for token modification: ${settings}`)
+							let settings = splitOutsideProtectedBlocks(thisContent, /\|(?=(?:[^"]*"[^"]*")*[^"]*$)/);
 							//let settings = thisContent.split(/(?<![\\\\])\|/);
 							let theToken = getObj("graphic", tokenID);
 							let prevTok = JSON.parse(JSON.stringify(theToken));
@@ -6740,19 +6778,19 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 					if (cardParameters.storagecharid && varList) {
 						if (varType == "$") {
 							//varList.forEach((element) => storeRollVar(cardParameters.storagecharid, prefix, element));
-							varList.forEach((element) => storeVariable(storageCharID, prefix, element, "roll", cardParameters));
+							varList.forEach((element) => storeVariable(cardParameters.storagecharid, prefix, element, "roll", cardParameters));
 						}
 						if (varType == "&") {
 							//varList.forEach((element) => storeStringVar(cardParameters.storagecharid, prefix, element));
-							varList.forEach((element) => storeVariable(storageCharID, prefix, element, "string", cardParameters));
+							varList.forEach((element) => storeVariable(cardParameters.storagecharid, prefix, element, "string", cardParameters));
 						}
 						if (varType == "@") {
 							//varList.forEach((element) => storeArray(cardParameters.storagecharid, prefix, element));
-							varList.forEach((element) => storeVariable(storageCharID, prefix, element, "array", cardParameters));
+							varList.forEach((element) => storeVariable(cardParameters.storagecharid, prefix, element, "array", cardParameters));
 						}
 						if (varType == ":") {
 							//varList.forEach((element) => storeHashTable(cardParameters.storagecharid, prefix, element));
-							varList.forEach((element) => storeVariable(storageCharID, prefix, element, "hash", cardParameters));
+							varList.forEach((element) => storeVariable(cardParameters.storagecharid, prefix, element, "hash", cardParameters));
 						}
 						if (varType == "#") {
 							if (thisContent.toLowerCase().trim() == "allsettings") {
@@ -6766,7 +6804,7 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 								}
 							}
 							//varList.forEach((element) => storeSetting(cardParameters.storagecharid, prefix, element.toLowerCase(), 
-							varList.forEach((element) => storeVariable(storageCharID, prefix, element, "setting", cardParameters));
+							varList.forEach((element) => storeVariable(cardParameters.storagecharid, prefix, element, "setting", cardParameters));
 						}
 					}
 				}
