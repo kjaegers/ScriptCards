@@ -1,308 +1,430 @@
 # ScriptCards
 
-**API Script Author:** Kurt J.
-**Current Version:** 3.0.30
-**Dependencies:** None
-**Conflicts:** None
-**GitHub Repository:** https://github.com/kjaegers/ScriptCards/
-**ScriptCards Discord:** https://discord.gg/jSB4wTNpXb
+| | |
+|---|---|
+| **API Script Author** | Kurt J. |
+| **Documented Version** | 3.0.27 (experimental Beacon build) |
+| **Dependencies** | None |
+| **Conflicts** | None |
+| **GitHub Repository** | https://github.com/kjaegers/ScriptCards/ |
+| **Changelog** | [ScriptCards_API/changelog.txt](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_API/changelog.txt) |
+| **ScriptCards Discord** | https://discord.gg/jSB4wTNpXb |
+
+This document is the **reference manual** for the ScriptCards scripting language. If you are brand new to ScriptCards, start with [Introduction to ScriptCards](Introduction%20to%20ScriptCards.md) and the tutorials listed under [Learning Resources](#learning-resources), then come back here when you need the details.
 
 ---
 
 ## Table of Contents
 
+**Getting started**
 1. [Overview](#overview)
-2. [Requirements & Installation](#requirements--installation)
-3. [Basic Script Structure](#basic-script-structure)
-4. [Comments](#comments)
-5. [Variable Types](#variable-types)
-6. [Object & Property References](#object--property-references)
-7. [Conditionals](#conditionals)
-8. [Loops](#loops)
-9. [Procedures & Subroutines (GOSUB)](#procedures--subroutines-gosub)
-10. [Reentrant Scripts & Interactive Buttons](#reentrant-scripts--interactive-buttons) — including [Information Requests](#information-requests---i)
-11. [Output & Card Formatting](#output--card-formatting)
-12. [Card Settings Reference](#card-settings-reference)
-13. [Dice Rolling](#dice-rolling)
-14. [Dice Roll Formula Syntax](#dice-roll-formula-syntax)
-15. [Using Dice Rolls in Equations](#using-dice-rolls-in-equations)
-16. [Object Modification](#object-modification)
-17. [Object Creation & Deletion](#object-creation--deletion)
-18. [Repeating Sections](#repeating-sections)
-19. [Hash Tables](#hash-tables)
-20. [DataGrids](#datagrids)
-21. [Pointers](#pointers)
-22. [Save / Load & Persistent Storage](#save--load--persistent-storage)
-23. [Triggers](#triggers)
-24. [Libraries](#libraries)
-25. [Running Scripts from Handouts](#running-scripts-from-handouts)
-26. [Beacon (D&D 2024 / New-Sheet) Support](#beacon-dd-2024--new-sheet-support)
-27. [API Integration (Calling Other Scripts)](#api-integration-calling-other-scripts)
-28. [String Functions Reference](#string-functions-reference)
-29. [Additional Command Families](#additional-command-families) — Case Statement, Data/Read Queue, GOTO, Emote, Wait/Delay, Visual Effects
-30. [Console Logging & Debugging](#console-logging--debugging)
-31. [Known Limitations](#known-limitations)
-32. [Version History Highlights](#version-history-highlights)
+2. [Installation & Setup](#installation--setup)
+3. [Learning Resources](#learning-resources)
+4. [Script Structure](#script-structure)
+5. [Statement Type Quick Reference](#statement-type-quick-reference)
+
+**The language**
+
+6. [Variables](#variables) (roll variables, string variables, arrays, hash tables, DataGrids, and pointers)
+7. [References: the `[...]` Syntax](#references-the--syntax)
+8. [Dice Rolling](#dice-rolling)
+9. [Control Flow](#control-flow) (labels, GOTO, procedures, conditionals, code blocks, case statements, loops, and exit)
+10. [Output & Card Formatting](#output--card-formatting)
+11. [Card Settings Reference (`--#`)](#card-settings-reference---)
+
+**Interacting with the game**
+
+12. [User Interaction](#user-interaction) (information requests, buttons, and reentrant scripts)
+13. [Object Modification & Creation (`--!`)](#object-modification--creation---)
+14. [Repeating Sections](#repeating-sections)
+15. [Built-in Functions (`--~`)](#built-in-functions---)
+16. [Persistent Storage](#persistent-storage)
+17. [Other Statement Types](#other-statement-types) (API calls, echo, audio, visual effects, wait, data, and console log)
+
+**Advanced topics**
+
+18. [Libraries](#libraries)
+19. [Triggers](#triggers)
+20. [Running Scripts from Handouts](#running-scripts-from-handouts)
+21. [Beacon Sheet Support (D&D 2024 and other new sheets)](#beacon-sheet-support-dd-2024-and-other-new-sheets)
+22. [Debugging & Performance](#debugging--performance)
+23. [Chat Command Reference](#chat-command-reference)
+24. [For Mod Developers](#for-mod-developers)
+25. [Coming from PowerCards](#coming-from-powercards)
+26. [Known Limitations & Quirks](#known-limitations--quirks)
+27. [Version History Highlights](#version-history-highlights)
 
 ---
 
 ## Overview
 
-ScriptCards is a Roll20 Mod (API Script) that implements a scripting language interpreter. It executes macros ("scripts") with variables, loops, branching, and other standard programming-language features. It is widely considered the spiritual successor to the older PowerCards script, and is used to generate richly formatted "cards" in the chat window — for attack rolls, spell effects, NPC stat blocks, menus, and more — independent of a character sheet's built-in roll templates.
+ScriptCards is a Roll20 Mod (API Script) that implements a scripting language interpreter. When you send a ScriptCards script to chat, whether typed directly, pasted, or run from a macro or character ability, the interpreter executes it line by line. A script can use variables, loops, branching, procedures, and built-in functions. It can also read and modify game objects such as tokens, characters, attributes and handouts.
 
-Output is typically displayed as a formatted card in the chat window, though output can be suppressed entirely when a script is only making changes to tokens, attributes, or other behind-the-scenes game state.
+The usual result is a formatted **card** in the chat window. Attack rolls, spell effects, status reports and menus are typical uses. Output can also be suppressed entirely when a script only changes tokens, attributes, or other game state.
 
-ScriptCards is system-neutral — it isn't built around any single game system's character sheet, though the community has built extensive libraries and example scripts for D&D 5E (2014), and Beacon-sheet (D&D 2024) support is in active development as of v3.0.x.
+Key characteristics:
 
-> *As with all Roll20 API scripts, ScriptCards requires a Pro-tier subscription to use in a game, and is not available in the free or Plus tiers.*
+- **System neutral.** ScriptCards contains no game-system-specific logic. The community has built extensive libraries and examples for D&D 5E (2014), and support for Roll20's newer "Beacon" sheets (including D&D 2024) is under active development.
+- **Its own dice engine.** ScriptCards rolls dice with its own parser so that roll results can be stored in variables and reused in later lines. It does **not** process Roll20 inline rolls (`[[ ]]`) as rolls (see [Inline rolls](#roll20-inline-rolls)).
+- **The successor to PowerCards.** ScriptCards fixes many structural limitations of PowerCards. The two scripts can coexist in the same game.
+- **Infinite-loop protection.** Execution stops after 40,000 executed lines by default (configurable with [`--#executionlimit`](#card-settings-reference---)).
 
----
-
-## Requirements & Installation
-
-1. A Roll20 game with API Mod access (Pro-tier subscription, at time of writing).
-2. From the game's **API Scripts** page, search for "ScriptCards" and either:
-   - **Add Script**, to install and receive automatic updates via Roll20's OneClick system, or
-   - **Import** a copy from the GitHub repository if you need the latest development/experimental build.
-3. For **Beacon sheet support (D&D 2024 and other new-format character sheets)**, you must switch your game to the **Experimental sandbox** under Game Settings → API Scripts → Sandbox. The default sandbox does not expose Beacon sheet fields to the API. You'll also need to install the latest version oF ScriptCards from GitHub, since the OneClick version is currently behind the Beacon-support branch.
+> As with all Roll20 Mods, ScriptCards requires a Roll20 subscription tier that includes API/Mod access (Pro at the time of writing).
 
 ---
 
-## Basic Script Structure
+## Installation & Setup
 
-A ScriptCards script is invoked in Roll20 chat (or from a macro/ability) using the `!script` command, with the body wrapped in double curly braces:
+1. From your game's **Mod (API) Scripts** page, either:
+   - search for **ScriptCards** in the Roll20 script library and click **Add Script** (installs the OneClick version, with updates), or
+   - **import** `scriptcards.js` from the [GitHub repository](https://github.com/kjaegers/ScriptCards/tree/main/ScriptCards_API) to get the latest development or experimental build. New features appear on GitHub first.
+2. Save the script. The API console will log a line such as `-=> ScriptCards - <version> by Kurt Jaegers Ready <=-`. Experimental builds also whisper a warning to the GM when the sandbox starts.
+
+### Optional helper objects
+
+Several features are switched on by creating specially named objects in your game. All names are **case sensitive**. Except for library handouts, these objects are detected when the **sandbox starts**, so restart the sandbox after creating them.
+
+| Object | Type | Purpose |
+|---|---|---|
+| `ScriptCards_Storage` | Character | Holds variables saved with the typed save/load statements (`--s$`, `--s&`, and so on). See [Persistent Storage](#persistent-storage). |
+| `ScriptCards_Triggers` | Character | Its abilities become event handlers. See [Triggers](#triggers). |
+| `ScriptCards_TemplateMule` | Character | Its abilities define custom [override templates](#override-templates). Reload with `!sc-reloadtemplates`. |
+| `ScriptCards Library <name>` | Handout | Holds a procedure library that scripts can include with `+++<name>+++`. Library handouts are re-read automatically whenever a handout changes. See [Libraries](#libraries). |
+
+### Beacon (D&D 2024) sheets
+
+Reading and writing Beacon-based character sheets requires a sandbox that exposes Roll20's Beacon sheet functions (the **Experimental** sandbox at the time of writing), and the setting `--#beaconsheet|1` in your script. See [Beacon Sheet Support](#beacon-sheet-support-dd-2024-and-other-new-sheets).
+
+---
+
+## Learning Resources
+
+- **[Introduction to ScriptCards](Introduction%20to%20ScriptCards.md)**: a beginner's guide that builds up a working attack script step by step.
+- **[Hosweay's ScriptCards tutorials](https://github.com/Hosweay/roll20_scriptcards_tutorial)**: a series of beginner-friendly tutorials.
+- **[ScriptCards_Examples](https://github.com/kjaegers/ScriptCards/tree/main/ScriptCards_Examples)**: hand-written example scripts (D&D 5E, AD&D 1E, system-neutral, trigger examples) and reusable [libraries](#libraries).
+- **[Nick Olivo's YouTube channel](https://www.youtube.com/@NickOlivo)**: videos that build Roll20 macros and utilities, many of them with ScriptCards.
+- **[ScriptCards Discord](https://discord.gg/jSB4wTNpXb)**: the community is active and helpful. Ask in the #scriptcards channel.
+
+---
+
+## Script Structure
+
+### Invoking a script
+
+A script is an API command whose body is wrapped in double curly braces:
 
 ```
 !script {{
---#title|My Card Title
---+Hello|World
+  --#title|Hello World
+  --+Hello|World
 }}
 ```
 
-Each line of a script begins with two dashes (`--`) followed by a **tag** identifying what kind of operation the line performs, then a pipe (`|`) separating the tag from its **content**. Roughly:
+`!script`, `!scriptcard`, and `!scriptcards` are interchangeable, and the space before `{{` is optional. The smallest possible script, `!script {{ }}`, produces an empty card titled "ScriptCards".
+
+### Lines, tags, and content
+
+Every statement in a script looks like this:
 
 ```
---TAG|content
+--<type><tag>|<content>
 ```
 
-Different tags interpret their content differently — as literal output text, as a variable assignment, as a dice expression, as a conditional test, and so on. The table below lists all currently implemented statement tags, with a brief description of their purpose. See the linked sections below for full details and examples.:
-
-| First char | Purpose |
+| Part | Meaning |
 |---|---|
-| `!` | Object modification/creation (tokens, attributes, handouts, tables, characters, abilities) |
-| `a` | Play a Jukebox track — `--aTrackName\|` |
-| `c` | **Case/switch statement** — see [Case Statement](#case-statement) |
-| `d` | **Data read queue** — see [Data / Read Queue](#data--read-queue) |
-| `e` | **Emote** (send chat as another name) — see [Additional Command Families](#additional-command-families) |
-| `h` | Hash table set |
-| `i` | **Information Request** — pause the script and ask the player for a target/query — see [Information Requests](#information-requests---i) |
-| `l` | Load (from persistent storage) |
-| `p` / `P` | Pointer read/write (`--Pr`, `--Ps`) |
-| `r` / `R` | Repeating section reference |
-| `s` | Save/stash (persistent storage, or stash a reentrant script) |
-| `w` | **Wait/delay** a command — see [Additional Command Families](#additional-command-families) |
-| `v` | **Visual effects** (Roll20 spell-effect animations) |
-| `x` / `X` | End/Exit script |
-| `z` | Z-order (front/back) |
-| `~` | Function call (arrays, hashtables, strings, system, object, repeatingrow, roll, datagrid, etc.) |
-| `^` | **GOTO** — jump to a label without pushing a return address |
-| `@` | **API Integration** — call another API script directly |
-| `#` | Card settings (title, subtitles, whisper target, etc. — any key in the settings table) |
-| `+` / `*` | Output line (`+` = normal card output; `*` = GM-only/whisper-only output) |
-| `=` | Roll (dice) variable assignment |
-| `&` | String or array-element assignment |
-| `\\` | **Console log** (writes to the API console — this is a *different* tag from `--/` comments) |
-| `<` | Return from a GOSUB (`-->`) call |
-| `>` | GOSUB — call a procedure at a label, pushing a return address |
-| `]` | Block-end (closes a `[`-bracketed conditional true/false block) |
-| `?` | Conditional |
-| `%` | Loop (`foreach`, `while`, `until`, or numeric `fornext` — see [Loops](#loops)) |
-| `:` | Label definition (target for `-->` GOSUB and `--^` GOTO) |
-| `/` | Comment (Does not impact script execution) |
+| `--` | Starts every statement. ScriptCards splits the script into statements on `--`. |
+| `<type>` | A single character that identifies the statement type, for example `#` (setting), `+` (output) or `=` (roll). See the [quick reference](#statement-type-quick-reference). Letter types are case-insensitive (`--X` and `--x` are the same). |
+| `<tag>` | Everything between the type character and the first `\|`. What it means depends on the statement type: a setting name, a variable name, a label, a condition, and so on. It is often optional. |
+| `\|` | **Required on every line**, even when there is no content (for example `--X\|` or `--<\|`). A line without a `\|` is ignored and logs an error. |
+| `<content>` | Everything after the first `\|`. Its meaning also depends on the statement type. |
 
----
+Example breakdown of `--#title|Longsword Attack`:
 
-## Comments
+- `--` starts the statement.
+- `#` is the statement type (a card setting).
+- `title` is the tag (which setting to change).
+- `Longsword Attack` is the content (the new value).
 
-Lines beginning with `--/` are treated as comments and are skipped entirely during processing — they have no effect on execution or performance.
+### Whitespace and line breaks
+
+Line breaks are removed before the script is parsed, so the layout of a script is purely cosmetic. Leading and trailing spaces around each tag and content are trimmed. These two scripts are identical:
 
 ```
 !script {{
---/|This is a comment
---/|Script Name: Magic Missile v2.1
---/|Author: Me
---/|===============================
---/|This script handles Magic Missile casting
---/|Prompts for spell level and target count
---/|Applies damage to up to 9 targets
+  --#title|Stealth Check
+  --=Roll|1d20 + @{selected|stealth}
+  --+Stealth|@{selected|token_name} rolled [$Roll]
 }}
 ```
 
-**Best practice:** document *why* code does something, not just *what* it does. A comment like "reduce target HP by damage rolled, checking for defeat" is more useful than "subtract damage." Many experienced ScriptCards authors open complex scripts with a comment block outlining overall flow before the actual code, and place comments before procedures (to document parameters) and before conditionals (to explain the logic being tested).
+```
+!script{{--#title|Stealth Check--=Roll|1d20 + @{selected|stealth}--+Stealth|@{selected|token_name} rolled [$Roll]}}
+```
+
+Because statements are split on `--`, a literal `--` inside your content starts a new statement. To include `--` (or other text that would otherwise be parsed), use a [literal block](#literal-text-blocks), or use `_` where ScriptCards converts it for you (in [button actions](#buttons) and [`--@` API calls](#api-calls---)).
+
+### Order of processing
+
+1. **Roll20's chat server** runs first. Before ScriptCards ever sees the script, Roll20 replaces `@{...}` attribute references and asks every `?{...}` roll query, **wherever they appear in the script**, even in code that will never execute. (To ask a question only when needed, use an [information request](#information-requests---i).) Roll20 inline rolls (`[[...]]`) are also evaluated at this point.
+2. **Pre-processing.** ScriptCards removes line breaks, inserts any [libraries](#libraries), extracts the outermost `{{ ... }}` block, splits it into statements, records all [labels](#labels-and-goto), and loads all [`--d!` data](#data-statements---d) lines.
+3. **Execution.** Statements run from top to bottom unless redirected by branching. For each statement, variable [references](#references-the--syntax) in the tag and content are resolved immediately before the statement executes.
+4. **Output.** When execution ends (at the end of the script or at `--X|`), the card is assembled and sent to chat. GM-only lines are sent separately.
+
+### Escaping special characters
+
+| You want | Write | Notes |
+|---|---|---|
+| A literal `\|` inside a tag or in `--!a`, `--!t`, `--!c`, `--c` values | `\\\|` | Replaced with `\|` after the line is split. |
+| Literal `[` or `]` | `\\[` and `\\]` | Converted to `[` and `]` before processing. This also avoids Roll20 treating `[[`/`]]` as an inline roll. |
+| Literal `{{` or `}}` inside the script | `!{!{` and `!}!}` | For example, to embed one ScriptCard inside another. |
+| A block of text that must not be split on `--` or have references resolved | `${ ... $}` | See below. |
+
+#### Literal text blocks
+
+Text between `${` and `$}` is protected. It is not split into statements, its references are not resolved, and `{{`/`}}` inside it are ignored when ScriptCards looks for the script body. The markers themselves are removed from output and object-modification values. This is the standard way to store one script inside another, for example in a token tooltip or a button action:
+
+```
+!script {{
+  --&TID|@{target|token_id}
+  --+Display|${Don't -- split --+here|ok? $}
+  --!t:[&TID]|tooltip:${ !script !{!{ --+Hello|Tooltip! !}!} $}|name:Just For Fun
+  --+Embedded|This is an embedded ${!script !{!{ --+|Hello !}!} $} scriptcard!
+}}
+```
+
+### Comments
+
+`--/` lines are comments and are never processed. The tag and content are free text:
+
+```
+--/|Script Name: Magic Missile v2.1
+--/|Prompts for spell level and target count
+```
+
+Comments cost nothing at run time, so use them freely. A comment block at the top describing the script's purpose and flow, and a comment before each procedure describing its parameters, make scripts far easier to maintain.
+
+> `--/` (comment) is different from `--\` (write to the API console log). See [Console log](#console-log---).
 
 ---
 
-## Variable Types
+## Statement Type Quick Reference
 
-ScriptCards has several distinct variable types, each with its own assignment/reference syntax and its own namespace (so a String Variable and a Roll Variable can share the same name without colliding).
+| Type | Name | Tag | Content | Details |
+|---|---|---|---|---|
+| `--/` | Comment | ignored | ignored | [Comments](#comments) |
+| `--\` | Console log | ignored | text to log | [Console log](#console-log---) |
+| `--log` | Console log (alternate form) | `log` | text to log | [Console log](#console-log---) |
+| `--#` | Card setting | setting name | value | [Card Settings](#card-settings-reference---) |
+| `--+` | Direct output | bold label (optional) | output text | [Output](#output-lines----and---) |
+| `--*` | GM-only output | bold label (optional) | output text | [Output](#output-lines----and---) |
+| `--=` | Roll variable assignment | variable name | roll expression | [Roll Variables](#roll-variables) |
+| `--&` | String/array element assignment | variable name (or `Array(index)`) | value | [String Variables](#string-variables) |
+| `--h` | Hash table assignment | `:Table("Key")` | value | [Hash Tables](#hash-tables) |
+| `--P` | Pointer read/set | `r` (read) or `s` (set) | `Pointer::ObjectID::Property` | [Pointers](#pointers) |
+| `--:` | Label | label name | unused (comment) | [Labels](#labels-and-goto) |
+| `--^` | GOTO | label name | unused | [Labels](#labels-and-goto) |
+| `-->` | GOSUB (call procedure) | label name | `;`-separated parameters | [Procedures](#procedures-gosub) |
+| `--<` | Return from procedure | unused | unused | [Procedures](#procedures-gosub) |
+| `--?` | Conditional | condition | `TrueAction\|FalseAction` | [Conditionals](#conditionals---) |
+| `--]` | End code block | unused | empty, or `[` to start an else block | [Code Blocks](#code-blocks) |
+| `--c` | Case statement | value to test | `match:action\|match:action...` | [Case Statements](#case-statements---c) |
+| `--%` | Loop start / end / break | loop variable (start), empty (end), `!` (break) | loop definition (start) | [Loops](#loops---) |
+| `--X` | Exit script | unused | unused | [Exit](#exiting-a-script---x) |
+| `--~` | Built-in function | result variable name (optional) | `category;function;params...` | [Built-in Functions](#built-in-functions---) |
+| `--!` | Object modification/creation | `type:id` | `property:value\|property:value...` | [Object Modification](#object-modification--creation---) |
+| `--z` | Z-order | `:graphic:id` | `tofront` or `toback` | [Z-order](#z-order---z) |
+| `--R` | Repeating section access | subcommand | parameters | [Repeating Sections](#repeating-sections) |
+| `--i` | Information request | `Prompt;ButtonCaption` | `type;var;prompt\|\|...` | [Information Requests](#information-requests---i) |
+| `--s` | Save to persistent storage | storage type (+ prefix) | name or variable list | [Persistent Storage](#persistent-storage) |
+| `--l` | Load from persistent storage | storage type (+ prefix) | name or variable list | [Persistent Storage](#persistent-storage) |
+| `--@` | Call another Mod | Mod command (without `!`) | parameters (`_` becomes `--`) | [API Calls](#api-calls---) |
+| `--e` | Echo to chat | "speaking as" name | chat text | [Echo](#echo-to-chat---e) |
+| `--a` | Play jukebox track | unused | track name | [Audio](#audio---a) |
+| `--v` | Visual effect | location type | parameters | [Visual Effects](#visual-effects---v) |
+| `--w` | Wait / delayed statement | `Seconds:statement` (or empty) | content | [Wait](#wait--delay---w) |
+| `--d` | Data definition / read | `!` (define), `<` (restore), or variable name | data list (for `!`) | [Data Statements](#data-statements---d) |
+
+---
+
+## Variables
+
+ScriptCards has six kinds of variables. Each has its own namespace, so a roll variable and a string variable can share a name (though it is usually clearer not to). **Variable names are case sensitive.** All variables exist only while the script runs, unless you save them to [persistent storage](#persistent-storage) or the script is [reentrant](#reentrant-scripts).
+
+| Kind | Set with | Read with | Holds |
+|---|---|---|---|
+| Roll variable | `--=Name\|1d20+5`, `[=Name:1d20]`, many functions | `[$Name]`, `[$Name.Property]` | A number plus details about how it was rolled |
+| String variable | `--&Name\|text`, many functions | `[&Name]`, `[&Name(function)]` | Text |
+| Array | `--~\|array;define;...`, `--&Name(index)\|value` | `[@Name(index)]` | An ordered list of strings |
+| Hash table | `--h:Name("Key")\|value`, `--~\|hash;...` | `[:Name("Key")]` | Key/value pairs of strings |
+| DataGrid | `--~\|datagrid;fromhandout;...` | `[^Name;Row;Column]` | A table loaded from CSV text |
+| Pointer | `--Pr\|...` | `--Ps\|...` | A raw object property value (no parsing) |
+
+### Roll Variables
+
+A roll variable stores the result of a dice roll or calculation, together with information about how it was produced.
+
+```
+--=Attack|1d20 + @{selected|strength_mod} [STR] + @{selected|pb} [PROF]
+--+Attack|You rolled [$Attack]
+--?[$Attack.Base] -eq 20|CRITICAL
+```
+
+The content of a `--=` line is a [roll expression](#roll-expressions). Roll variables can also be set inline with [`[=Name:expression]`](#inline-rolls-), by a [conditional](#conditionals---) or [case](#case-statements---c) action (`=Name;expression`), and by several [functions](#built-in-functions---).
+
+**Setting a property directly.** `--=Name.Property|value` overwrites one property of an existing roll variable without rolling, for example `--=Attack.Text|Overridden`. The property must already exist with a non-empty, non-zero value, and the new value is stored as text.
+
+#### Roll variable properties
+
+Read a property with `[$Name.Property]`. Property names are **case sensitive** (except `Raw` and `Total`).
+
+| Property | Meaning |
+|---|---|
+| *(none)* | The total. In `--+`, `--*`, and `--&` lines it is shown as a formatted roll box with a hover tooltip; everywhere else it is the plain number. |
+| `.Total` | Same as no suffix (formatted in `--+`, `--*`, `--&` lines; plain elsewhere). |
+| `.Raw` | The total as a plain number, **never** formatted. Use this when you are building text or values from a roll. |
+| `.Base` | The sum of the dice only, without flat numeric modifiers. Useful for natural-20 checks. Dice terms ending in `#` are excluded (see [dice formats](#dice-formats)). |
+| `.Text` | The text representation of the roll (each die and modifier), as shown in the tooltip. For a rollable-table roll, this is the entry text (the same as `.tableEntryText`). |
+| `.RollText` | The roll expression that was evaluated, after variable substitution. |
+| `.Style` | The CSS style of the roll's highlight box (normal, crit, fumble, or both). |
+| `.Ones` | Number of dice that rolled a 1. |
+| `.Aces` | Number of dice that rolled their maximum value. |
+| `.Odds` / `.Evens` | Number of dice with odd / even results. |
+| `.RollCount` | Number of dice rolled. |
+| `.KeptCount` / `.DroppedCount` | Number of dice kept / dropped by `kh`/`kl`/`e` modifiers. |
+| `.RolledDice(N)` / `.KeptDice(N)` / `.DroppedDice(N)` | The Nth individual die result (1-based) from the rolled / kept / dropped set. |
+| `.tableEntryText` | Text of the result when rolling on a rollable table (`[T#Table]`). |
+| `.tableEntryImgURL` | Image URL of the table result. |
+| `.tableEntryValue` | The table result's text as an integer, or `0` if it is not numeric. |
+| `.tableEntryWeight` | Weight of the table entry that was rolled. |
+| `.PaddingDigits` | Width set by `{PAD:N}`. |
+
+To turn the individual dice into an array, use [`array;fromrollvar`](#array-functions).
+
+> **Tip:** Inside a conditional, `[$Roll]` and `[$Roll.Raw]` give the same plain number. `.Raw` is still the safest choice anywhere the value is going to be reused, because it is never formatted.
 
 ### String Variables
 
-- **Assign:** `--&VariableName|Value`
-- **Reference:** `[&VariableName]`
-- **Append/concatenate:** start the content with `+` to append to the existing value rather than replace it.
-
 ```
-!script {{
 --&Greeting|Hello
---&Greeting|+, World
---+Output|[&Greeting]
-}}
+--&Greeting|+, World        (appends: "Hello, World")
+--+Message|[&Greeting]
 ```
 
-String Variables can be used almost anywhere — output lines, roll expressions, conditionals, function parameters, and even to construct other variable names or object references dynamically.
+- **Assign:** `--&Name|value`. References in the value are resolved first.
+- **Append:** start the value with the concatenation character (`+` by default) to add to the existing value instead of replacing it. Change the character with `--#concatenationcharacter|~` if you need values that start with a literal `+`.
+- **Read:** `[&Name]`. A string variable that has never been set reads as an empty string.
+- **Inline string functions:** `[&Name(function,args)]` returns a modified copy of the value without changing the variable. See [String modifiers](#string-modifiers-name).
+- String variables can also be set by conditional and case actions (`&Name;value`) and by most [functions](#built-in-functions---).
 
-**Best practice:** use String Variables for all non-random numeric values (character attributes, calculated values, static numbers) rather than Roll Variables. String Variables are simpler — the same symbol (`&`) is used for both assignment and reference, versus Roll Variables' distinct `=`/`$` — and they don't carry the overhead/semantics of a dice roll.
+**Best practice:** use string variables for any value that is not a dice roll (attribute values, counters, IDs, flags). They are simpler to work with than roll variables.
 
-A per-line **concatenation character** setting lets you change the append trigger from `+` to something else if you need string values that begin with a literal `+`:
+#### Building strings that Roll20 would otherwise interpret
 
-```
---#concatenationcharacter|~
-```
-(alias: the misspelled `concatonationcharacter` is also accepted for backward compatibility.)
-
-Note: simply *referencing* a string variable with `[&Name]` does not change its value.
-
-### Roll (Dice) Variables
-
-- **Assign:** `--=VariableName|DiceExpression`
-- **Reference:** `[$VariableName]` (full HTML-formatted result), or with a modifier suffix:
-  - `.Raw` — the raw numeric total (safe to use in math/conditionals)
-  - `.Base` — the base die result before modifiers (useful for crit/fumble checks)
-  - `.Total` — full formatted total (equivalent to no suffix in most contexts — avoid using in conditionals since it may include HTML)
+Some character sequences are processed by Roll20's chat server before ScriptCards sees them. Build them in pieces so that they survive until they are needed (for example inside a button action):
 
 ```
-!script {{
---=Attack|1d20+5
---+Attack Roll|[$Attack]
---?[$Attack.Base] -eq 20|CRIT_LABEL|NORMAL_LABEL
-}}
+--&QB|?  --&QB|+{  --&QE|}          (?{ and } for a roll query that is asked when a button is clicked)
+--&AB|@  --&AB|+{                   (@{ for a deferred attribute reference)
+--&obrac|\\[  --&cbrac|\\]          ([ and ])
+--&SPACE|X X --&SPACE|[&SPACE(1,1)] (a single space; trailing spaces are otherwise trimmed)
+--&BED|& --&BED|+# --&BED|+128719;  (an HTML entity, here an emoji)
 ```
 
-You can also assign inline within a variable reference using `[=VariableName:DiceExpression]`.
+#### Predefined string variables
 
-Every roll variable is actually a small object with several properties on it, and **any** of them can be pulled out with `[$VariableName.PropertyName]`. This is the complete, authoritative list, taken directly from the object the interpreter builds for every dice roll:
-
-| Suffix | Type | Meaning |
-|---|---|---|
-| *(none)* — defaults to `.Total` | number | Same as `.Total` below, but includes HTML formatting when output |
-| `.Raw` | number | Alias for `.Total` — the final numeric result, safe to use in math/conditionals |
-| `.Total` | number | Final numeric result after all modifiers |
-| `.Base` | number | The base die result before flat modifiers are applied (useful for crit/fumble checks) |
-| `.Text` | string | Full HTML-formatted result as shown on the card |
-| `.Style` | string | The CSS style block currently applied to this roll's highlight (normal/crit/fumble/both) |
-| `.RollText` | string | The original dice expression that was rolled, after variable substitution |
-| `.PaddingDigits` | number | Zero-padding width applied to the displayed total, if set |
-| `.DiceFont` | string | Font override for this roll's dice display, if set |
-| `.Ones` | number | Count of natural 1s rolled |
-| `.Aces` | number | Count of "aces" (exploding-die triggers) rolled |
-| `.Odds` | number | Count of odd results rolled |
-| `.Evens` | number | Count of even results rolled |
-| `.RollCount` | number | Total number of individual dice rolled |
-| `.KeptCount` | number | Number of dice kept (relevant for keep-highest/lowest expressions) |
-| `.DroppedCount` | number | Number of dice dropped |
-| `.RolledDice` | array | Every individual die result rolled, in order |
-| `.KeptDice` | array | Just the dice that were kept |
-| `.DroppedDice` | array | Just the dice that were dropped |
-| `.tableEntryText` | string | Text of the matched entry, for a Rollable Table roll (`[T#TableName]`) |
-| `.tableEntryImgURL` | string | Image URL of the matched table entry, if any |
-| `.tableEntryValue` | number | Numeric value of the matched table entry's text, if it parses as a number (`0` otherwise) |
-| `.tableEntryWeight` | number | Weight of the matched table entry (added v3.0.0a) |
-
-Individual dice from `.RolledDice`/`.KeptDice`/`.DroppedDice` can also be indexed directly: `[$VariableName.RolledDice(N)]` returns the Nth die (1-based) from that set. The same three arrays can be pulled out as standalone array variables with `--~|array;fromrollvar;ArrayName;RollVariableName;type`, where `type` is `rolled`, `kept`, or `dropped`.
-
-When using a roll variable inside a conditional or as part of math, use `.Raw`, `.Base`, or another non-HTML property — **not** the bare reference or `.Total` printed directly into HTML-bearing contexts — since `.Text` and the unsuffixed default may carry HTML/styling markup that breaks numeric comparisons.
+| Variable | Value |
+|---|---|
+| `SendingPlayerID` | Player ID of the person who ran the script. On a reentrant pass, the person who clicked the button. |
+| `SendingPlayerName` | That player's display name. |
+| `SendingPlayerColor` | That player's color. |
+| `SendingPlayerSpeakingAs` | The player's current "Speaking As" setting. |
+| `SendingPlayerIsGM` | `1` if that player is a GM, otherwise `0`. |
+| `OriginalSendingPlayerID`, `...Name`, `...Color`, `...SpeakingAs`, `...IsGM` | The same values for the player who **originally** started the script. These do not change on reentrant or resumed passes. |
+| `ScriptCards_Version` | The ScriptCards version string. |
+| `SC_VERSION_NUMERIC` | A numeric version for comparisons, in the form `XYYZZr` (for example `300251` for 3.0.25a). |
+| `reentryval` | The parameter passed by a reentrant button. See [Reentrant Scripts](#reentrant-scripts). |
+| `SC_LAST_CREATED_ROWID` | The row ID created by the most recent repeating-row creation or copy (`--!or`, `repeatingrow;...`). |
 
 ### Arrays
 
-Arrays store ordered collections of values, referenced with `[@ArrayName(index)]` (zero-based). Common construction functions (via `--~|array;...`):
-
-- `array;define;ArrayName;Item1;Item2;...` — define a static array
-- `array;attributes;ArrayName;CharacterID;(optional name-starts-with filter)` — array of attribute IDs on a character
-- `array;abilities;ArrayName;CharacterID;(optional filter)` — array of ability object IDs
-- `array;pagetokens;ArrayName;TokenID;(optional filters)` — array of token IDs on the same page as the given token, with filtering (see below)
-- `array;fromkeys;ArrayName;HashTableName` — array of all keys in a hash table
-- `array;fromplayerlist;ArrayName` — array of non-GM player IDs in the game
-- `array;fromgmplayerlist;ArrayName` — array of GM player IDs
-- `array;fromcontrolledcharacters;ArrayName;PlayerID` — array of character IDs controlled by a player
-- `array;fromrollvar;ArrayName;RollVariableName;type` — extract `rolled`, `kept`, or `dropped` dice from a roll variable into an array
-- `array;statusmarkers;...` — array of active status markers on a token (empty markers excluded)
-
-Special built-in array `[@args(...)]` is populated automatically inside a called procedure with the parameters passed via GOSUB (see [Procedures](#procedures--subroutines-gosub)); `[@args(length)]` / `[@args(maxindex)]` return the parameter count / max index.
-
-**`array;pagetokens` filter syntax** (as of v2.7.11): multiple filters can be chained, separated by semicolons; filters are cumulative and can only *remove* items (so `npc;pc` together always returns nothing, since each filter removes what the other would keep). Filter types:
-
-- `npc` / `pc` — token type
-- `attr:AttributeName=Value` or `attr:AttributeName~=PartialValue` — character attribute match (exact or partial, case-insensitive on value)
-- `prop:PropertyName=Value` / `prop:PropertyName~=PartialValue` — character property match
-- `tprop:PropertyName=Value` / `tprop:PropertyName~=PartialValue` — token property match
+An array is an ordered list of string values. Indexes start at `0`.
 
 ```
---~|array;pagetokens;Tokens;@{selected|token_id};tprop:tooltip~=hello
---~|array;pagetokens;Tokens;@{selected|token_id};attr:npc_type~=undead
---~|array;pagetokens;Tokens;@{selected|token_id};npc;tprop:name~=Dr
+--~|array;define;Fruits;Apple;Banana;Pear
+--&Fruits(99)|Grape                 (adds to the end)
+--+Second|[@Fruits(1)]              (Banana)
+--+Count|[@Fruits(length)]          (4)
+--%f|foreach;Fruits
+  --+Fruit|[&f]
+--%|
 ```
 
-### Hash Tables (Associative Arrays)
+**Assigning elements with `--&`.** `--&Name(index)|value` creates the array if needed. If `index` is an existing position the value is replaced. If it is past the end of the array the value is appended. A negative index (for example `(-1)`) inserts the value at the **start** of the array.
 
-- **Set:** `--h:HashTableName("Key")|Value` (creates the hash table if it doesn't exist)
-- **Reference:** `[:HashTableName("Key")]`
-- Setting a key's value to an empty string removes that key from the table entirely.
-- `--~|hash;clear;HashTableName` clears all keys.
-- `--~|hash;set;HashTableName;Key1==Value1;Key2==Value2;...` bulk-sets multiple keys (the function group accepts both `hash` and `hashtable` as aliases).
+**Reading elements.** See [Array references](#array-references-name).
+
+**Creating and manipulating arrays.** The [`array` function category](#array-functions) defines, sorts, searches and edits arrays, and builds arrays from game data (tokens on a page, selected tokens, repeating sections, rollable tables, hash table keys, and so on).
+
+#### Predefined arrays
+
+| Array | Contents |
+|---|---|
+| `SC_SelectedTokens` | IDs of the tokens selected when the script was run (and any passed with `!sc-runhandout --select`). |
+| `SC_TargetTokens` | Token IDs passed with `!sc-runhandout --target`. Otherwise empty. |
+| `args` | Parameters of the current procedure call (see [Procedures](#procedures-gosub)). |
+
+### Hash Tables
+
+A hash table stores values by name (key) rather than by position.
 
 ```
-!script {{
 --h:Fruits("Mango-Cost")|2sp
 --h:Fruits("Mango-Size")|Medium
 --&Fruit|Mango
---+[&Fruit] Cost|[:Fruits("[&Fruit]-Cost")]
-}}
+--+[&Fruit] costs|[:Fruits("[&Fruit]-Cost")]
 ```
 
-Hash tables can also be built automatically from existing game objects:
-
-- `--~|hashtable;fromobject;HashTableName;objecttype;objectid` — parses all attributes (except bio/notes/gmnotes) of a character/graphic into key-value pairs.
-- `--~|hashtable;fromrepeatingsection;CharacterID;repeating_section_name;key_field;HashTableName` — builds a lookup table from a repeating section, keyed as `RowIdentifier_AttributeName` (see [Repeating Sections](#repeating-sections) for details and caveats).
-- `--~|hashtable;fromrepeatingrow;CharacterID;repeating_section_name;RowID;HashTableName` — one specific row's fields.
-- `--~|hashtable;fromjson;HashTableName;JSONString` — parse a JSON string into a hash table.
-- `--~|hashtable;getjukeboxtracks;HashTableName` — populates keys for every Jukebox track name → object ID, plus `TrackName-playing`, `TrackName-loop`, `TrackName-Volume` keys.
-- `--~|hashtable;getplayerspecificpages;HashTableName` / `setplayerspecificpages` — read/write the campaign's per-player current-page assignments.
+- **Set:** `--h:TableName("Key")|Value`. The double quotes around the key are required. The table is created if it doesn't exist.
+- **Read:** `[:TableName("Key")]`.
+- **Remove a key:** assign it an empty value (`--h:Fruits("Mango-Cost")|`).
+- **Clear a table:** `--~|hash;clear;TableName`.
+- Keys and values can be built from other references, as shown above.
+- The [`hash` function category](#hash-table-functions) can bulk-set keys and build tables from game objects, repeating sections, JSON, jukebox tracks, and player-specific pages.
+- To loop over a table, get its keys with `--~|array;fromkeys;KeyArray;TableName` and then loop over that array with `foreach`.
 
 ### DataGrids
 
-*(Added v3.0.25, experimental as of this writing.)* DataGrids are a CSV-backed tabular variable type, currently loadable only from a handout:
+*Added in v3.0.25 (experimental).* A DataGrid is a table of rows and named columns loaded from delimited text in a handout.
 
 ```
---~|datagrid;fromhandout;DataGridName;HandoutNameOrID;field;qualifier;delimiter
+--~|datagrid;fromhandout;GridName;HandoutNameOrID;field;qualifier;delimiter
 ```
 
-- `field` (optional, default `notes`) — which handout field holds the CSV data (`notes` or `gmnotes`).
-- `qualifier` (optional, no default) — text qualifier character, e.g. `` ` `` or `"`, needed if your data contains the delimiter character within a field. (As of v3.0.25a, using `"` as the qualifier can confuse parameter parsing — using `` ` `` is recommended until this is resolved.)
-- `delimiter` (optional, default `,`) — field separator.
+| Parameter | Default | Meaning |
+|---|---|---|
+| `GridName` | (required) | Name of the DataGrid to create or replace. |
+| `HandoutNameOrID` | (required) | Handout name, or ID. |
+| `field` | `notes` | `notes` or `gmnotes`. |
+| `qualifier` | `` ` `` (backtick) | Text-qualifier character that wraps values containing the delimiter. A doubled qualifier inside a qualified value is a literal qualifier. Using `"` can confuse ScriptCards' parameter parsing, so stick with the backtick. |
+| `delimiter` | `,` | Field separator. |
 
-The handout's first line should contain column headers; subsequent lines are data rows.
+Parameters are positional, so to set a later one you must also supply the earlier ones. For example, to load `|`-delimited data from the GM notes:
 
-**Reference syntax:** `[^DataGridName;RowReference;ColumnName]`
-- `RowReference` can be a 1-based row number (row 1 = first data row, not the header), or a `ColumnName=Value` match.
-- Returns an empty string if no match is found.
+```
+--~|datagrid;fromhandout;Grid;MyHandout;gmnotes;`;|
+```
 
+The **first line is the header row** of column names. Every following non-blank line is a data row. Rows are numbered by their line position, so the first line after the header is row `1`.
 
-### Datagrid example
+**Reading values:** `[^GridName;Row;Column]`
 
-Given this content in the `notes` field of a handout named `SkillsTable`:
+- `Row` is either a row number, or a `Column=Value` lookup that matches the first row whose `Column` equals `Value` exactly.
+- Column names are case sensitive and must match the header exactly.
+- If nothing matches, the reference returns an empty string and logs an error to the console.
 
-```csv
+**Example.** Given this text in the notes of a handout named `SkillsTable`:
+
+```
 Ability,Skill,AttributeName
 Strength,Athletics,Athletics
 Dexterity,Acrobatics,Acrobatics
@@ -311,632 +433,901 @@ Dexterity,Stealth,Stealth
 Intelligence,Arcana,Arcana
 ```
 
-Load it into a DataGrid named `Skills`:
-
 ```
 --~|datagrid;fromhandout;Skills;SkillsTable
 ```
 
-Then these references resolve as follows:
+| Reference | Result |
+|---|---|
+| `[^Skills;1;Skill]` | `Athletics` |
+| `[^Skills;3;AttributeName]` | `SleightofHand` |
+| `[^Skills;4;Ability]` | `Dexterity` |
+| `[^Skills;Skill=Stealth;Ability]` | `Dexterity` |
+
+DataGrid rows can also be copied into a character's repeating section with [`repeatingrow;copyfromdatagrid`](#repeating-row-functions).
+
+### Pointers
+
+Pointer variables copy an object property **directly** from one object to another, without passing the value through ScriptCards' text processing. Use them when a value contains text that would otherwise be mangled, for example an ability's macro text that itself contains ScriptCards code. (`[*O:...:ability:action]` deliberately returns an empty string for this reason.)
+
+```
+--Pr|PointerName::ObjectID::PropertyName      (read a property into the pointer)
+--Ps|PointerName::ObjectID::PropertyName      (write the pointer's value to a property)
+```
+
+The `r`/`s` after `P` are case-insensitive and anything after them in the tag is ignored, so `--Pread|` and `--Pset|` also work. You don't need to give the object type. ScriptCards tries `graphic`, `text`, `path`, `card`, `character`, `handout`, `ability`, and `attribute` until the ID matches.
+
+```
+!script {{
+  --Pr|TestPtr::@{selected|character_id}::name
+  --Ps|TestPtr::@{target|token_id}::tooltip
+}}
+```
+
+This example copies abilities, including their raw macro text, from one character to another using a [reentrant](#reentrant-scripts) menu:
+
+```
+!script {{
+  --#reentrant|CopyAbilities-[&SendingPlayerID]
+  --#title|Ability Copy
+  --&id|@{selected|character_id}
+  --&tid|@{target|character_id}
+  --~|array;abilities;ability_list;[&id]
+  --%abil|foreach;ability_list
+    --+|[c][rbutton][*O:[&abil]:ability:name]::COPY;[&abil][/rbutton][/c]
+  --%|
+  --X|
+
+  --:COPY|
+  --&Name|[*O:[&reentryval]:ability:name]
+  --&IsAction|[?[*O:[&reentryval]:ability:istokenaction] -eq true|y|n]
+  --Pr|ActionPointer::[&reentryval]::action
+  --!ob:NewID:[&tid]:[&Name]:[&IsAction]|temp
+  --Ps|ActionPointer::[&NewID]::action
+  --+|Copied [&Name] to [*[&tid]:character_name]
+  --X|
+}}
+```
+
+Pointers are saved with [reentrant](#reentrant-scripts) and [information-request](#information-requests---i) state.
+
+---
+
+## References: the `[...]` Syntax
+
+A **reference** is a bracketed expression that ScriptCards replaces with a value just before a statement executes. References work in both the tag and the content of almost every statement type.
+
+| Prefix | Refers to | Example |
+|---|---|---|
+| `$` | Roll variable | `[$Attack]`, `[$Attack.Base]` |
+| `&` | String variable | `[&Name]`, `[&Name(touppercase)]` |
+| `@` | Array element | `[@Fruits(2)]`, `[@Fruits(length)]` |
+| `:` | Hash table value | `[:Fruits("Mango")]` |
+| `^` | DataGrid cell | `[^Skills;2;Ability]` |
+| `%` | Procedure parameter | `[%1%]` |
+| `~` | Card setting value | `[~title]` |
+| `=` | Inline roll | `[=1d6]`, `[=Dmg:2d6+3]` |
+| `?` | Inline conditional | `[?[$Roll.Raw] -ge 15\|Hit\|Miss]` |
+| `*` | Game object property | `[*S:hp]`, `[*T:t-name]`, `[*C:playerpageid]` |
+
+### How references are resolved
+
+- ScriptCards repeatedly finds the **innermost** reference (one that contains no other brackets), replaces it, and repeats until none are left. References can therefore be **nested**, and are resolved from the inside out:
+
+  ```
+  [&Mishap[$MishapRoll.Raw]]            (reads string variable Mishap1, Mishap2, and so on)
+  [*[@SC_SelectedTokens(0)]:t-name]     (name of the first selected token)
+  [:Prices("[&Item]")]
+  ```
+
+- Referencing a variable never changes it.
+- An undefined string variable or procedure parameter resolves to an empty string. A missing hash table key resolves to the text `undefined`. A reference to an element of an undefined array resolves to `undefined array`.
+- Text inside a [`${ ... $}` block](#literal-text-blocks) is not resolved.
+- Setting `--#disablevariableexpansion|1` turns off reference resolution entirely (until it is set back to `0`).
+
+> **Roll20 bracket gotcha.** Roll20 treats `[[` and `]]` as an inline roll. When you nest references, separate adjacent brackets with a space (`] ]` rather than `]]`), or escape them as `\\[` and `\\]`.
+
+### String modifiers: `[&Name(...)]`
+
+Add a function name and arguments in parentheses after the variable name. Arguments are separated by commas. Use `\,` to include a literal comma in an argument.
+
+| Modifier | Result |
+|---|---|
+| `(length)` | Number of characters. |
+| `(tolowercase)`, `(lower)`, `(tolower)`, `(lowercase)` | Lower case. |
+| `(touppercase)`, `(upper)`, `(toupper)`, `(uppercase)` | Upper case. |
+| `(totitlecase)`, `(titlecase)`, `(title)` | Title Case (first letter of each word capitalized). |
+| `(reverse)` | Characters in reverse order. |
+| `(contains,text)` / `(includes,text)` | `1` if the value contains `text` (case sensitive), otherwise `0`. |
+| `(icontains,text)` / `(iincludes,text)` | The same, case-insensitive. |
+| `(indexof,text)` / `(iindexof,text)` | Position (0-based) of the first occurrence, or `-1` (`i` = case-insensitive). |
+| `(lastindexof,text)` / `(ilastindexof,text)` | Position of the last occurrence, or `-1`. |
+| `(replace,find,with)` | Replaces the first occurrence. |
+| `(replaceall,find,with)` | Replaces every occurrence. (If `with` contains `find`, an error is logged and the value is returned unchanged.) |
+| `(before,text)` | Everything before the first `text`, or the whole value if not found. |
+| `(after,text)` | Everything after the first `text`, or the whole value if not found. |
+| `(split,delimiter,index)` | Splits on `delimiter` and returns piece `index` (0-based). |
+| `(word,N)` | The Nth space-separated word (1-based). Negative N counts from the end. `0` returns the whole value. |
+| `(numbersonly)` | Only the digits `0`–`9`. |
+| `(numericonly)` | Only digits, `-` and `.`. |
+| `(nonumbers)` | Removes all digits. |
+| `(alphaonly)` | Only the letters `a`–`z` and `A`–`Z`. |
+| `(isnumeric)` | `1` if the value consists only of digits, otherwise `0`. |
+| `(start)` | Substring from 0-based position `start` to the end. A negative `start` counts from the end. |
+| `(start,count)` | `count` characters from `start`. If `start` is non-negative and `count` is negative, the substring ends `count` characters before the end of the value. |
+
+Examples, given `--&S|The quick Brown Fox jumps over the Lazy Dog`:
 
 | Reference | Result |
 |---|---|
-| `[^Skills;4;Ability]` | `Dexterity` |
-| `[^Skills;1;Skill]` | `Acrobatics` |
-| `[^Skills;2;AttributeName]` | `SleightofHand` |
-| `[^Skills;Skill=Stealth;Ability]` | `Dexterity` |
+| `[&S(length)]` | `43` |
+| `[&S(4,5)]` | `quick` |
+| `[&S(-3)]` | `Dog` |
+| `[&S(-8,4)]` | `Lazy` |
+| `[&S(word,3)]` | `Brown` |
+| `[&S(word,-1)]` | `Dog` |
+| `[&S(before,Fox)]` | `The quick Brown ` |
+| `[&S(replace,quick,fast)]` | `The fast Brown Fox jumps over the Lazy Dog` |
+| `[&S(iindexof,jumps)]` | `20` |
 
----
+Given `--&T|-abc123.zyx89`: `(numbersonly)` gives `12389`, `(nonumbers)` gives `-abc.zyx`, `(alphaonly)` gives `abczyx`, and `(numericonly)` gives `-123.89`.
 
-## Object & Property References
+A second family of string functions, which store their result in a variable, is available through [`--~|string;...`](#string-functions).
 
-The `[*...]` syntax is ScriptCards' general-purpose way to read properties from characters, tokens, pages, campaign settingsm, and arbitrary game objects.
+### Roll variable references: `[$Name]`
 
-### Basic forms
+See [Roll variable properties](#roll-variable-properties).
 
-| Syntax | Meaning |
+### Array references: `[@Name(...)]`
+
+| Reference | Result |
 |---|---|
-| `[*S:AttributeName]` | Attribute on the **source** character (set via `--#sourcetoken` or similar) |
-| `[*T:AttributeName]` | Attribute on the **target** character |
-| `[*CharacterID:AttributeName]` | Attribute on an explicit character ID |
-| `[*C:PropertyName]` | Campaign-level property |
-| `[*P:PropertyName]` | Page property |
-| `[*O:ObjectID:objecttype:PropertyName]` | Generic object property lookup by explicit type (`character`, `graphic`, `player`, `ability`, etc.) |
+| `[@Name(N)]` | Element at 0-based index N (empty if out of range). |
+| `[@Name()]` or `[@Name(length)]` | Number of elements. |
+| `[@Name(maxindex)]` or `[@Name(lastindex)]` | Index of the last element (length − 1). |
 
-### Prefixes for non-attribute data
+To append to an array: `--&Fruits([@Fruits(length)])|Papaya`.
 
-- `t-PropertyName` — token (Graphic) property, e.g. `[*S:t-left]`, rather than a character-sheet attribute.
-- `b-` / `c-` — **Beacon** sheet fields (D&D 2024 and other new-format sheets). `c-` stands for "computed" (the internal field name); `b-` is an alias meant to read more naturally as "Beacon." Example: `[*S:c-hp]`. See [Beacon Support](#beacon-dd-2024--new-sheet-support). 
+### Hash table references: `[:Name("Key")]`
 
->**NOTE** Beacon support is undergoing a large revision in ScriptCards 3.0.30 and beyond. The `c-` and `b-` are no longer available in favor of direct alias syntax.
+Returns the value stored under `Key`, or an empty string.
 
-### Special/pseudo fields
+### DataGrid references: `[^Grid;Row;Column]`
 
-- `_defaulttoken` — treated the same as a bio-style field internally.
-- `[*O:PlayerID:player:isgm]` — returns `1` if the player is a GM, `0` otherwise.
-- `[*C:...]` supports at least `playerpageid`, `nodeVersion`, and `sandboxVersion` among campaign properties. The number of properties associated with campaigns is limited.
+See [DataGrids](#datagrids).
 
-### Nested (Beacon-style) references
+### Procedure parameters: `[%N%]`
 
-Some newer, "Beacon SDK"-based character sheets store attribute data as nested JSON rather than flat attributes. ScriptCards supports drilling into these with `->`:
+Inside a procedure, `[%1%]`, `[%2%]` and so on are the parameters passed to the current call (1-based). See [Procedures](#procedures-gosub).
 
-```
-[*S:role->role->name]
-[*S:role->specialty->name]
-```
+### Setting references: `[~setting]`
 
-If an intermediate field doesn't exist, you'll get `undefined` (missing base attribute) or `Object.object` (missing nested field) rather than an error.
+Returns the current value of any [card setting](#card-settings-reference---), for example `[~title]` or `[~usersetting3]`.
 
-### Default values
+### Inline rolls: `[=...]`
 
-Append `:::DefaultValue` to an `[*S:...]`, `[*T:...]`, or ID-based reference to supply a fallback if the attribute isn't found:
+`[=1d20+5]` rolls the expression and is replaced with the plain total. `[=Name:1d20+5]` also stores the full result in roll variable `Name`, so you can use `[$Name.Base]` and other properties later.
+
+> **Colons in the expression.** The first `:` inside `[=...]` is always read as the end of a variable name. An unnamed expression that contains a colon, such as `{MIN:0}` or `{CLAMP:1:10}`, is therefore misread. Give it a variable name (a throwaway name is fine) so the colon comes after it: write `[=tmp:[*R:itemcount] / 2 {MIN:0}]`, not `[=[*R:itemcount] / 2 {MIN:0}]`.
+
+### Inline conditionals: `[?...]`
 
 ```
-[*S:Height:::50]
+[?Condition|ValueIfTrue|ValueIfFalse]
 ```
 
-### Object references beyond `[*...]`
-
-- `[*R:...]` — repeating section reference (see [Repeating Sections](#repeating-sections)).
-- Pointer variables (`--P`) exist specifically to move values between objects *without* going through string-variable parsing, for content that might otherwise get mangled (e.g., an ability's action text that itself contains ScriptCards syntax). See [Pointers](#pointers).
-
----
-
-## Conditionals
-
-### Block conditional
-
-```
---?"[&Value]" -eq "Target"|LABEL_OR_TAG
-```
-
-The general form is a condition followed by `|` and then either a jump target/label, or (in some contexts) `+True|+False` -style branches, e.g.:
-
-```
---?1 -eq 2|+True|+False
-```
-
-### Inline conditional
-
-`[?condition|TrueResult|FalseResult]` can be used **inline**, anywhere a value is expected:
+The condition uses the same syntax as [`--?`](#conditionals---). Inline conditionals can be nested. Remember to separate adjacent closing brackets:
 
 ```
 --=Roll|1d20
---+Test|Evaluation: [?[$Roll.Raw] -gt 10|Roll 1 is HIGH|Roll 1 is Low]
+--+Result|[?[$Roll.Raw] -gt 10|High|Low]
+--&HitType|[?[$Roll.Base] -eq 20|Crit|[?[$Roll.Base] -eq 1|Fumble|[?[$Roll.Raw] -ge @{target|npc_ac}|Hit|Miss] ] ]
 ```
 
-Inline conditionals can be **nested**:
+The separator between the parts is `|` by default and can be changed with `--#inlineconditionseparator`.
 
-```
---&HitType|[?[$Roll.Base] -eq 20|Crit|[?[$Roll.Base] -eq 1|Fumble|[?[$Roll.Base] -ge @{target|npc_ac}|Hit|Miss] ] ]
-```
+### Object references: `[*...]`
 
-**Important gotcha:** Roll20 treats `[[` and `]]` as the start/end of an inline roll and will error/misbehave if they appear adjacent — including *incidentally*, from nested brackets in conditionals. When nesting brackets deeply, separate adjacent closing brackets with spaces (`] ] ]` instead of `]]]`). There is no way around this — it's a Roll20-level limitation, not a ScriptCards one.
+#### Character and token attributes
 
-When using Roll Variable references inside conditionals, use `.Raw`, `.Base`, or another non-HTML modifier — **not** the bare reference or `.Total`, since those may contain HTML that breaks the comparison.
-
-### Conditional blocks (if / else)
-
-A `--?` conditional can execute **multiple lines**, not just a single branch target, by using `[` as the destination and closing the block with `--]|`. Confirmed against source (`blockDepth`/`blockSkip` handling in the conditional-block dispatcher) and used constantly throughout real scripts:
-
-```
---?Condition|[
-... lines that run only if Condition is true ...
---]|
-```
-
-For an if/else, close the true-block and immediately reopen a false-block on the same line:
-
-```
---?Condition|[
-... lines that run only if Condition is true ...
---]|[
-... lines that run only if Condition is false ...
---]|
-```
-
-This is the idiomatic way to guard several lines behind one test, rather than repeating the same condition on every line or restructuring around labels. Blocks can be nested. Real example, from the 5E Character Action Menu:
-
-```
---?[&sendGmInfo] -eq 1|[
-  --+[*R:atkname] Attack|rolled [$ToHit] vs the target's AC[br][br]
-  --*[*R:atkname] Attack|rolled [$ToHit] vs AC [b][$AC.Raw][/b]
---]|[
-  --+[*R:atkname] Attack|rolled [$ToHit] vs AC [b][$AC.Raw][/b][br][br]
---]|
-```
-
-A `--?` line can also branch straight to `<` (return) as a guard clause, without a block at all — handy for bailing out of a procedure early:
-
-```
---?[&UseEmojisToReplaceText] -ne 1|<
-```
-
-### Conditional operators
-
-This is the **complete, verified list** from the source's comparison-operator dispatcher — both sides are numeric-coerced when possible before comparing, otherwise compared as strings:
-
-| Operator | Meaning |
+| Form | Looks up |
 |---|---|
-| `-gt` | Greater than |
-| `-ge` | Greater than or equal |
-| `-lt` | Less than |
-| `-le` | Less than or equal |
-| `-eq` | Equal |
-| `-eqi` | Equal, case-insensitive (string comparison) |
-| `-ne` | Not equal |
-| `-nei` | Not equal, case-insensitive |
-| `-inc` | Left side includes/contains right side (case-insensitive) |
-| `-ninc` | Left side does not include right side (case-insensitive) |
-| `-csinc` | Includes, case-**sensitive** |
-| `-csninc` | Does not include, case-**sensitive** |
-| `-match` | Right side is a regex; case-sensitive match against left side |
-| `-imatch` | Right side is a regex; case-**insensitive** match |
+| `[*S:name]` | The token or character set with `--#sourcetoken`. |
+| `[*T:name]` | The token or character set with `--#targettoken`. |
+| `[*ID:name]` | An explicit character ID, token ID, or player ID (Roll20 IDs begin with `-`), for example `[*@{selected\|token_id}:hp]` or `[*[&CharID]:strength]`. |
 
-Joiners: `-and`, `-or` combine multiple conditions in one `--?` line.
+When the ID is a token, attribute lookups go to the character the token represents. Modifiers on the attribute name:
 
-**Regex operators** (`-match`/`-imatch`, added v2.7.28) accept a regular expression as the right-hand side.
+| Syntax | Meaning |
+|---|---|
+| `[*S:hp]` | Current value of attribute `hp`. If no attribute exists, ScriptCards falls back to the sheet's default value (via `getAttrByName`) and then to a property of the character object itself (for example `name`, `avatar`, `controlledby`). |
+| `[*S:hp^]` | **Max** value of the attribute. (Not `hp_max`. That is only how Roll20 *displays* the name.) |
+| `[*S:hp*]` | The **object ID** of the attribute, rather than its value. |
+| `[*S:t-name]` | A **token** property (any Roll20 graphic property, for example `t-left`, `t-bar1_value`, `t-statusmarkers`, `t-gmnotes`). Requires that the ID be a token. |
+| `[*S:character_id]`, `[*S:character_name]` | The character's ID and name (always available). |
+| `[*S:bio]`, `[*S:notes]`, `[*S:gmnotes]`, `[*S:_defaulttoken]` | Character bio, notes, GM notes, and default token JSON. |
+| `[*S:hp:::0]` | A **default value**: if the lookup returns nothing (empty or missing), the text after `:::` is used instead. |
+| `[*S:role->specialty->name]` | Drill into structured (JSON) attribute data with `->`. Used by Beacon sheets. See [Beacon Sheet Support](#beacon-sheet-support-dd-2024-and-other-new-sheets). |
 
-```
---?"[&name]" -match "(Medusa\|Fred\|Pixie)"|+Yes|+No
---?"[&name]" -imatch "^(Medusa\|Fred\|Pixie)"|+Yes|+No
---?"[&name]" -imatch "^a.*n$"|+Yes|+No
---?[$Roll.Raw] -match "^[1-2]$"|+Yes|+No
-```
+> Note that token and character properties with the same name differ: `[*T:id]` is not the token ID. Use `[*T:t-id]` (or `[*T:t-_id]`) for the token's ID and `[*T:character_id]` for the character's.
 
-Regex values should be quoted. Escape a literal `|` inside the pattern with `\|`; if you need a literal backslash-pipe sequence, use `\\|`.
+When the ID is a **player** ID, `[*PlayerID:property]` returns that player object's property (for example `_displayname`).
+
+Two settings change how attribute values are returned:
+
+- `--#enableattributesubstitution|1` replaces any `@{attribute}` references inside the returned value with that character's attribute values (recursively, up to 100 times).
+- `--#attemptattributeparsing|1` does the same, and also converts `floor(...)`, `ceil(...)`, `[[...]]`, and parentheses into a form ScriptCards' roll parser can evaluate. Useful for auto-calculated sheet fields.
+
+#### Campaign, page, objects, and state
+
+| Form | Returns |
+|---|---|
+| `[*C:property]` | A property of the Roll20 Campaign object, for example `[*C:playerpageid]` (alias `playerpage`), `[*C:turnorder]`. Also supports `[*C:nodeVersion]` and `[*C:sandboxVersion]`. |
+| `[*P:property]` | A property of the page set with `--#activepage`, or of the player-ribbon page if none is set. For example `[*P:name]`, `[*P:snapping_increment]`. |
+| `[*O:ObjectID:objecttype:property]` | Any property of any object, given its ID and Roll20 type (`graphic`, `character`, `attribute`, `ability`, `handout`, `player`, `page`, `rollabletable`, `tableitem`, `macro`, `jukeboxtrack`, and so on). `bio`, `notes`, `gmnotes`, and `defaulttoken` are read asynchronously as needed. `[*O:PlayerID:player:isgm]` returns `1` or `0`. The `action` property is intentionally not returned; use [pointers](#pointers) to copy ability actions. |
+| `[*G:StateKey:key:subkey...]` | A value from Roll20's persistent `state` object, walking down the given keys. Objects are returned as JSON. Returns `StateObjectReferenceError` if a key doesn't exist. Characters other than letters, digits, spaces and `: ; , _ -` are stripped from the reference. |
+| `[*R:field]` and `[*R>field]` | Repeating-section values and attribute names. See [Repeating Sections](#repeating-sections). |
 
 ---
 
-## Loops
+## Dice Rolling
 
-A loop is opened with `--%LoopVar|...` and closed with a matching `--%|` (empty content). Loops track state on an internal stack, so nesting works as long as every opened loop has a matching close.
+ScriptCards rolls dice with its own parser, which is what lets you reuse roll results in later lines. Rolls are made with [`--=`](#roll-variables) statements, `[=...]` [inline rolls](#inline-rolls-), and conditional/case `=Var;expression` actions.
 
-### `foreach`
+### Roll expressions
+
+A roll expression is a series of **components**:
 
 ```
---%LoopVar|foreach;ArrayName
-... body ...
---%|
+--=Damage|2d6 + @{selected|strength_mod} [STR] + [$SneakAttack] [Sneak Attack] {MIN:1}
 ```
 
-Iterates `LoopVar` over each element of `ArrayName`. The array must be non-empty — an empty or undefined array logs an error and the loop body never executes.
+| Component | Example | Meaning |
+|---|---|---|
+| Dice | `2d6`, `4d6kh3`, `1d20` | See [Dice formats](#dice-formats). The count is required: write `1d20`, not `d20`. |
+| Number | `5`, `-2`, `2.5`, `(3)` | A numeric value. Parentheses around a single number are ignored. |
+| Operator | `+ - * / \ %` | Applies the next component to the running total. |
+| Function | `{FLOOR}`, `{MAX:10}` | Transforms the running total. See [Math functions](#math-functions-in-roll-expressions). |
+| Flavor text | `[STR]`, `[Fire Damage]` | Label shown in the roll tooltip. It does not affect the result. |
+| Table roll | `[T#TableName]` | Roll on a rollable table. See [Rollable tables](#rolling-on-rollable-tables). |
+| Plain text | `fire` | Copied to the roll text, ignored for the total. |
+
+How expressions are evaluated:
+
+- References (`[$Roll]`, `[&Bonus]`, `[*S:str_mod]`, and so on) are resolved first, so a roll variable contributes its numeric total.
+- ScriptCards adds spaces around operators for you (`1d20+5` works). Function terms must be separated from what precedes them by a space: `2.9 {FLOOR}` works, `2.9{FLOOR}` does not.
+- **Evaluation is strictly left to right. There is no operator precedence and no grouping with parentheses.** `2 + 3 * 4` is `(2 + 3) * 4 = 20`. Order your terms, or compute intermediate results in separate roll variables.
+- Flavor text from an earlier roll does not carry over when that roll is used in a later expression. Add the label again if you want it in the tooltip:
+
+  ```
+  --=Ath|@{selected|athletics_bonus} [Athletics]
+  --=Acr|@{selected|acrobatics_bonus} [Acrobatics]
+  --=Total|[$Ath] [Athletics] + [$Acr] [Acrobatics]
+  ```
+
+### Operators
+
+| Operator | Operation |
+|---|---|
+| `+` | Addition |
+| `-` | Subtraction |
+| `*` | Multiplication |
+| `/` | Division (may produce decimals) |
+| `\` | Integer division: rounds down, or up if `--#roundup\|1` is set |
+| `%` | Modulo (remainder) |
+
+### Dice formats
+
+A dice term must be written as one unbroken token (no spaces inside, for example `4d6kh3r<1`). Modifiers must appear in the order the table lists them.
+
+| Format | Example | Meaning |
+|---|---|---|
+| `XdY` | `3d8` | Roll X dice with Y sides. |
+| `XdYkhZ` / `XdYklZ` | `2d20kh1`, `4d6kl3` | Keep the highest / lowest Z dice. |
+| `XdYe` | `3d20e` | **Emphasis.** Keep the single die furthest from the middle of the die's range. If two dice are equally far from the middle, the higher one is kept (a 5 and a 15 on a d20 keeps the 15). |
+| `XdYr<Q` / `XdYr>Q` | `10d6r<2` | Reroll any result ≤ Q (or ≥ Q), repeatedly. |
+| `XdYro<Q` / `XdYro>Q` | `10d6ro<2` | Reroll a result ≤ Q (or ≥ Q) **once**, keeping the new result. |
+| `XdY!` | `8d6!` | **Exploding.** Each die that rolls its maximum is rolled again and added to that die. |
+| `XdY!>Q` | `8d6!>5` | Exploding on any result ≥ Q. |
+| `XdY!h` | `4d6!h` | Each die explodes on its maximum, then only the highest die is kept (for example, Deadlands traits). |
+| `XdYw`, `XdYws`, `XdYwx`, `XdYwsx` | `4d6w` | **Wild die** (d6 System). X−1 normal dice plus one wild die that explodes on its maximum. With `s`, a first roll of 1 on the wild die removes the wild die from the total. With `x`, a first roll of 1 on the wild die removes the highest normal die. |
+| `XdY>Z` | `5d6>3` | **Success counting.** The total is the number of dice that rolled **greater than** Z. |
+| `XdY>Zf<Q` | `5d10>7f<2` | Success counting, minus 1 for each die that rolled **less than** Q. Comparisons are strict, unlike Roll20's dice, where `>` means "greater than or equal". To count 4–6 as successes and 1–2 as failures on a d6, write `3d6>3f<3`. |
+| `XdF` | `4dF` | **Fudge/Fate dice.** Each die is −1, 0, or +1 (shown as `-`, `0`, `+`). |
+| `XuY` | `3u8` | Roll X dice with **unique** results. If X > Y, only Y dice are rolled. |
+| `XmY` | `3m8` | Every die rolls its maximum (`3m8` is always 24). Use is logged to the API console. |
+| `...#` | `1d20 + 1d4#` | Trailing `#`: this term doesn't affect crit/fumble highlighting and is excluded from `.Base`. Also usable on numbers (`5#`). |
+
+Combinations such as `4d6kh3r<1` (reroll 1s, keep highest 3) are allowed as long as the modifier order above is followed.
+
+> **Current behavior of a few formats:** `XdY<Z` counts successes the same way as `XdY>Z` (results greater than Z). `XdY!<Q` explodes on results ≥ Q, like `!>Q`. `XdY!l` should not be used; it currently never stops exploding. Use the documented forms above.
+
+### Math functions in roll expressions
+
+A function term applies to the **running total** at the point where it appears. Function names are case-insensitive.
+
+| Function | Effect |
+|---|---|
+| `{ABS}` | Absolute value |
+| `{FLOOR}` / `{CEIL}` | Round down / up |
+| `{ROUND}` | Round to nearest integer |
+| `{ROUND:N}` | Round to N decimal places (max 6) |
+| `{NEG}` / `{NEGATE}` | Multiply by −1 |
+| `{SQRT}` / `{SQUAREROOT}` | Square root |
+| `{SQUARE}` | Square |
+| `{CBRT}` / `{CUBEROOT}` | Cube root |
+| `{CUBE}` / `{CUBED}` | Cube |
+| `{SIN}`, `{COS}`, `{TAN}`, `{ASIN}`, `{ACOS}`, `{ATAN}` | Trigonometry (radians) |
+| `{MIN:N}` | If the total is less than N, set it to N |
+| `{MAX:N}` | If the total is greater than N, set it to N |
+| `{CLAMP:N:M}` | Keep the total between N and M |
+| `{PAD:N}` | Display the total zero-padded to at least N digits (`5` becomes `005`). Note that padded values compare as text in some conditionals. |
+
+```
+--=A|2.9 {FLOOR}                 → 2
+--=B|2.9 {FLOOR} {NEGATE} - 3    → -5
+--=C|1d8 - 3 {MIN:1}             → at least 1
+```
+
+### Rolling on rollable tables
+
+`[T#TableName]` rolls on a Roll20 rollable table, respecting entry weights. The name is case sensitive and must not contain spaces.
 
 ```
 !script {{
---#title|Party Report
---#whisper|gm
---%tokenid|foreach;SC_SelectedTokens
---+[*[&tokenid]:character_name]|
---%|
+  --=Fruit|[T#FruitTable]
+  --+|[img width=32][$Fruit.tableEntryImgURL][/img] [$Fruit.tableEntryText]
 }}
 ```
 
-### `while` / `until`
+The roll variable's `.tableEntryText`, `.tableEntryImgURL`, `.tableEntryValue` (numeric value of the text, or 0), and `.tableEntryWeight` hold the result. When every entry has weight 1, `.Total` is the position rolled. Otherwise `.Total` is 0, so use `.tableEntryValue` for numeric tables.
+
+To pick a random element from your own list instead, roll an index: `--=Pick|1d[@List(length)] - 1` and then `[@List([$Pick.Raw])]`.
+
+### Roll highlighting
+
+When a roll is displayed (`[$Roll]` in an output line), it is shown in a box with a tooltip containing the roll text:
+
+| Condition | Box style | Color setting |
+|---|---|---|
+| No die rolled its max or a 1 | normal | `rollhilightcolornormal` |
+| Some die rolled its maximum | crit | `rollhilightcolorcrit` |
+| Some die rolled a 1 | fumble | `rollhilightcolorfumble` |
+| Both | both | `rollhilightcolorboth` |
+
+Dice marked with `#`, Fudge dice, wild dice, and success-counting rolls do not affect highlighting. To override the style yourself (for example, to mark a crit on 19-20):
 
 ```
---%LoopVar|while;Condition
-... body ...
---%|
-```
-```
---%LoopVar|until;Condition
-... body ...
---%|
+--~|roll;sethighlight;RollVariableName;crit
 ```
 
-The condition is evaluated with the same syntax as a `--?` conditional (`Left -op Right`). `while` runs the body as long as the condition is true; `until` runs the body until the condition becomes true (i.e., it's the inverse test). The condition is re-evaluated at the top of every pass, including before the very first one — if it's false on entry for `while` (or true on entry for `until`), the loop body is skipped entirely and execution jumps straight past the matching `--%|`.
+Valid styles are `none` (normal), `crit` (or `critical`), `fumble`, and `both`. The function name can be `sethighlight`, `sethilight`, `setrollhighlight`, `sethighlightmode`, or `sethilightmode`, and the category can be `roll`, `rollvar`, or `rollvariable`.
 
-### Numeric range (`fornext`)
+Settings `--#nominmaxhighlight|1` (always the normal style) and `--#norollhighlight|1` (no box) turn highlighting off. `--#explodingonesandaces|1` also counts 1s and maximums rolled on explosion rerolls in `.Ones` and `.Aces`.
+
+To show something that *looks* like a roll without rolling, use the [`[roll]...[/roll]`](#inline-formatting) formatting tag.
+
+### Roll20 inline rolls
+
+ScriptCards does not use Roll20's dice engine. If a script contains a Roll20 inline roll (`[[1d20+5]]`), Roll20 rolls it before ScriptCards runs, and ScriptCards replaces it with the **final total** as plain text (for a table roll, the item name). Inline rolls cannot use ScriptCards variables. Use `--=` statements instead.
+
+---
+
+## Control Flow
+
+Statements normally run top to bottom. Labels, GOTO, procedures, conditionals, case statements, and loops change that.
+
+### Labels and GOTO
 
 ```
---%LoopVar|Start;End;Step
-```
-or, with an implied step of `1`:
-```
---%LoopVar|Start;End
+--:LabelName|optional comment
+--^LabelName|optional comment
 ```
 
-All values must be numeric. `LoopVar` starts at `Start` and is incremented by `Step` each pass (referenced as a normal string variable, `[&LoopVar]`) until it passes `End`. A `Step` of `0` is an error. This numeric form has **no dedicated example anywhere in the changelog or wiki** — it appears to be a long-standing but never-publicized feature.
+- `--:` defines a label. The content is ignored, which makes it a handy place to document a procedure's parameters.
+- `--^` jumps directly to a label. There is no way to return to the jump point (use `-->` for that).
+- Labels are **case sensitive**. All labels are found before execution starts, so you can jump forward or backward.
+- If a label is defined twice, the console logs a warning and the **last** definition is used. Labels that differ only in capitalization also produce a warning.
+- Jumping to an undefined label logs an error and execution continues with the next line.
+
+### Procedures (GOSUB)
 
 ```
 !script {{
+  -->SayHello|World;"Kurt J."
+  --+Back|We're back from the procedure
+  --X|
+
+  --:SayHello|Parameters: greeting target; author
+  --+Hello|[%1%]
+  --+From|[@args(1)]
+  --<|
+}}
+```
+
+- `-->Label|param1;param2;...` pushes a return point and jumps to `Label`.
+- Parameters are separated by semicolons (or the current [`parameterdelimiter`](#card-settings-reference---)). Wrap a parameter in double quotes if it contains the delimiter. Use `\"` for a quote inside a quoted parameter.
+- Inside the procedure, parameters are available as `[%1%]`, `[%2%]`, ... (1-based) and as the [array](#arrays) `args` (`[@args(0)]` is the first parameter, `[@args(length)]` is the parameter count).
+- `--<|` returns to the line after the call and restores the caller's parameters. `--<` outside a procedure does nothing.
+- Procedures can call other procedures and can be recursive.
+- Procedures can also be called from a [conditional](#conditionals---) or [case](#case-statements---c) action: `>Label;param1;param2`.
+- Procedures share all variables with the rest of the script. There are no local variables. A common pattern is to pass the **name** of a variable for the procedure to fill in:
+
+  ```
+  -->GetModifier|Result;@{selected|strength}
+  --+Modifier|[&Result]
+  --X|
+  --:GetModifier|ResultVar;Score
+  --&[%1%]|[=[%2%] - 10 \ 2]
+  --<|
+  ```
+
+> Put `--X|` before your procedures so the main script doesn't "fall into" them.
+
+### Conditionals (`--?`)
+
+```
+--?Condition|TrueAction|FalseAction
+```
+
+The condition is the **tag**. The actions are the content. The false action is optional. If the condition is false and there is no false action, execution continues with the next line.
+
+```
+--?[$Attack.Base] -eq 20|CRITICAL
+--?[$Attack.Raw] -ge @{target|npc_ac}|>Hit|>Miss
+--?"@{target|npc_type}" -inc "undead"|&Type;Undead|&Type;Living
+```
+
+#### Writing conditions
+
+- A condition is `Left Operator Right`. Each part is separated by spaces.
+- **Wrap any value that contains (or might contain) spaces in double quotes.** The quotes are removed before comparing. Quoting values that don't need it is always safe.
+- If both sides are numeric they are compared as numbers. Otherwise they are compared as text.
+- Combine comparisons with `-and` and `-or`. They are evaluated **strictly left to right with no precedence**: `A -and B -or C` means `(A and B) or C`, and `A -or B -and C` means `(A or B) and C`.
+
+```
+--?[$Attack.Raw] -ge [&AC] -and [$Attack.Base] -ne 20|HitButNotCrit
+```
+
+#### Comparison operators
+
+| Operator | Meaning | Text comparison |
+|---|---|---|
+| `-eq` | Equal | case sensitive |
+| `-eqi` | Equal | case-insensitive |
+| `-ne` | Not equal | case sensitive |
+| `-nei` | Not equal | case-insensitive |
+| `-gt`, `-ge`, `-lt`, `-le` | Greater than, greater or equal, less than, less or equal | Intended for numbers (text is compared alphabetically) |
+| `-inc` | Left **includes** right | case-insensitive |
+| `-ninc` | Left does **not include** right | case-insensitive |
+| `-csinc` | Left includes right | case sensitive |
+| `-csninc` | Left does not include right | case sensitive |
+| `-match` | Right is a **regular expression** that matches left | case sensitive |
+| `-imatch` | Regular expression match | case-insensitive |
+
+For regular expressions, quote the pattern and write each `|` as `\\|`:
+
+```
+--?"[&name]" -match "(Medusa\\|Fred\\|Pixie)"|+Match;Yes|+Match;No
+--?"[&name]" -imatch "^a.*n$"|+Match;Yes
+```
+
+#### Conditional actions
+
+The same action syntax is used by the true and false actions of `--?` and by the actions of [`--c`](#case-statements---c).
+
+| Action | Effect |
+|---|---|
+| `Label` | GOTO the label. |
+| `>Label;param1;param2` | GOSUB to the label with parameters. |
+| `<` | Return from the current procedure (useful as a guard clause: `--?[&Valid] -ne 1\|<`). |
+| `[` | Start a [code block](#code-blocks) (`--?` only). |
+| `%` | Loop **continue**: go straight to the next iteration of the current loop (in a `while`/`until` loop, this ends the loop). |
+| `%!` | Loop **break**: leave the current loop. |
+| `+Tag;Content` | Add a direct output line. |
+| `*Tag;Content` | Add a GM-only output line. |
+| `=Var;expression` | Set a roll variable. |
+| `&Var;value` | Set a string variable (or an array element, `&Arr(3);value`). |
+
+For `=` and `&` actions, the value ends at the next semicolon.
+
+#### Code blocks
+
+Use `[` as an action to run several lines conditionally, and end the block with `--]|`. To add an else block, end the true block with `--]|[` instead:
+
+```
+--?[$Roll.Raw] -ge 10|[
+  --&Result|Success
+  --+|You succeed!
+--]|[
+  --&Result|Failure
+  --+|You fail.
+--]|
+```
+
+`[` can also be the false action, giving a block that runs only when the condition is false:
+
+```
+--?[&HP] -gt 0|+Status;Still standing|[
+  --+Status|Down!
+  --!t:[&TID]|statusmarkers:dead
+--]|
+```
+
+**Code blocks cannot be nested.** When ScriptCards skips a block, it jumps to the next `--]` line, so a block inside another block breaks the structure. Use [procedures](#procedures-gosub) for nested logic.
+
+### Case statements (`--c`)
+
+```
+--cTestValue|match1:action|match2:action|...
+```
+
+The **tag** (after `c`) is the value being tested. It is almost always a reference. Each `match:action` pair is checked in order, and the first match (compared **case-insensitively**) runs its action. Actions use the [conditional action syntax](#conditional-actions), except that code blocks (`[`) are not supported. If nothing matches, execution continues with the next line.
+
+```
+--=Roll|1d4
+--c[$Roll.Raw]|1:&Result;One|2:&Result;Two|3:&Result;Three|4:&Result;Four
+--+Value|was [&Result]
+```
+
+```
+--c?{Difficulty|Easy|Hard|Deadly}|easy:=Bonus;0|hard:=Bonus;10|deadly:=Bonus;30
+```
+
+```
+--c[&Choice]|A:>DoA|B:>DoB|C:>DoC
+--X|
+--:DoA| --+|You picked A --<|
+--:DoB| --+|You picked B --<|
+--:DoC| --+|You picked C --<|
+```
+
+Notes:
+
+- There is no default/else clause. Set a default value before the `--c` line, or put the default handling on the lines after it (a GOTO match jumps away from them).
+- Because each pair is split at its first `:`, an action cannot contain `:`. Use a string variable for such values.
+- Write a literal `|` in a match value as `\\|`.
+
+### Loops (`--%`)
+
+All loops start with `--%LoopVariable|definition` and end with `--%|`. The loop variable is a [string variable](#string-variables).
+
+| Loop | Start line | Loop variable holds |
+|---|---|---|
+| For...Next | `--%i\|Start;End` or `--%i\|Start;End;Step` | the current count |
+| For Each | `--%item\|foreach;ArrayName` | the current array element |
+| While | `--%w\|while;Condition` | `true` |
+| Until | `--%u\|until;Condition` | `true` |
+
+#### For...Next
+
+```
 --%i|1;10;2
---+Value|[&i]
+  --+Value|[&i]
 --%|
-}}
 ```
-(Outputs 1, 3, 5, 7, 9.)
 
-### Breaking out of a loop early
+Counts from Start to End (inclusive) by Step (default 1). Values must be whole numbers. Step can be negative (`--%i|10;1;-1`) but not 0.
 
-`%!` is a recognized **loop-control destination**, not just a special form of the closing tag — it can be used inline, at any point inside a loop body, as the direct target of a conditional (or case statement) result, immediately exiting the current innermost loop from wherever it's triggered:
-
-This is the idiomatic way to break out of a loop early — no separate label or jump is needed. The moment `Condition` evaluates true, execution exits the loop immediately, regardless of loop type (`foreach`, `while`, `until`, or numeric) or how many iterations remain, and continues with whatever follows the loop's closing `--%|`.
+#### For Each
 
 ```
-!script {{
---%i|foreach;SomeArray
---?"[&i]" -eq "StopHere"|%!
---+Still going|[&i]
+--~|array;define;Fruits;Apple;Banana;Pear
+--%fruit|foreach;Fruits
+  --+Fruit|[&fruit]
 --%|
---+After the loop|Done
-}}
 ```
 
-The plain closing form, `--%|` (with no condition), still works as the normal per-iteration "advance and loop" line as documented above — `%!` specifically means "stop the loop now," and both can appear in the same loop as long as the loop still has exactly one matching `--%|` to mark where its body ends.
+Runs once per element, in index order.
 
-Both `--?` (conditionals) and `--c` (case statements) share this same destination mini-language — `%` advances the current loop's iteration counter, and `%!` (checked via the second character) forces it to exit — so a case statement can break a loop the same way a conditional can:
-`--cSomeVar|StopHere:%!`
+> **Guard against empty arrays.** If the array is missing or empty, ScriptCards logs an error and does **not** start the loop. The body then runs once and the closing `--%|` has no loop to end. Check first:
+> ```
+> --?[@Targets(length)] -eq 0|NO_TARGETS
+> ```
 
-## Procedures & Subroutines (GOSUB)
-
-```
-!script {{
---&Name|World
--->SayHello|[&Name]
---+After the call|We're back
---X|
-
---:SayHello|
---+Hello|[%1%]
---<|
-}}
-```
-
-- Parameters passed via a GOSUB call are available two ways inside the called block: as `[%1%]`, `[%2%]`, etc. (1-based positional references), **or** via the `args` array — `[@args(0)]`, `[@args(1)]`, ... (0-based). `[@args(length)]`/`[@args(maxindex)]` give the parameter count.
-- `--X|` ends the main script body (or, inside a called block, acts as a hard stop rather than a normal return — use `--<|` to return properly to the caller).
-- A GOSUB into an undefined label logs an error and does not jump.
-
-**Benchmarking:** set `--#functionbenchmarking|1` to have ScriptCards log call counts per procedure (labels reached via `-->`) and total script execution time (ms) to the API console after the script finishes.
-
----
-
-## Reentrant Scripts & Interactive Buttons
-
-ScriptCards supports building interactive, multi-step chat menus using clickable buttons that re-invoke the script with a specific label to jump to.
-
-- `--#reentrant|UniqueKey` — marks the script as reentrant, stashing its state under `UniqueKey` so it can resume later (e.g., after a button click). Using a value derived from the sending player's ID (e.g. `CopyAbilities-[&SendingPlayerID]`) keeps concurrent sessions from different players from colliding.
-- `[rbutton]Label::LABEL_TARGET;OptionalPayload[/rbutton]` — a clickable button. Clicking it re-runs the script, jumping to the `--:LABEL_TARGET|` label, with the payload available as `[&reentryval]`.
-- `--:LabelName|` — defines a jump target (used both for reentrant button targets and general `GOTO`-style branching from conditionals).
-- `--#hidecard|1` — suppress card output for a given execution pass (useful when a reentrant script's first pass is only building a menu, or a later pass is only performing an action with no visible output).
-
-Example (from the changelog, a simple ability-copy menu):
+#### While and Until
 
 ```
-!script {{
---#reentrant|CopyAbilities-[&SendingPlayerID]
---&id|@{selected|character_id}
---&tid|@{target|character_id}
---#title|Ability Copy
---#leftsub|From [*[&id]:name]
---#rightsub|To [*[&tid]:name]
---+|[c][b]Click abilities to copy[/b][/c]
---~dummy|array;abilities;ability_list;[&id]
---%abils|foreach;ability_list
---&Name|[*O:[&abils]:ability:name]
---+|[c][rbutton][&Name]::COPY;[&abils][/rbutton][/c]
+--&Digits|[=1d10 - 1]
+--%loop|while;[&Digits(length)] -lt 12
+  --&Digits|+[=1d10 - 1]
 --%|
---X|
---:COPY|
---&Name|[*O:[&reentryval]:ability:name]
---+|Copied [&Name]
---X|
-}}
 ```
 
-`--i` statements ("stash" scripts) and reentrant scripts both persist state in memory until cleared. Run `!sc-purgestashedscripts` to manually free that memory (it's also cleared automatically on a sandbox restart).
+- **while** checks the condition **before** each pass, including the first. The body may never run.
+- **until** checks the condition **after** each pass. The body always runs at least once, and the loop ends when the condition becomes true.
+- The condition uses [conditional syntax](#writing-conditions), is re-evaluated (with fresh references) each time, and cannot contain the parameter delimiter (`;`).
 
-### Information Requests — `--i`
+#### Continue and break
 
-An Information Request lets a script pause and ask the sending player for additional input — a target token, a text answer, a dropdown choice — before continuing. It uses the tag portion of the line to define the prompt text and button caption shown to the player, and the content portion to define one or more requests for information:
-
-```
---i<PromptText>;<ButtonLabel>|<Type>;<VariableName>;<Prompt>||<Type>;<VariableName>;<Prompt>||...
-```
-
-- `PromptText` (everything after `i` up to the first `;`) is whispered to the sending player. It's run through normal inline formatting if `--#formatinforequesttext|1` is set (default is off).
-- `ButtonLabel` is the caption of the button the player clicks to respond.
-- The content portion is a series of information requests, each in the form `Type;VariableName;Prompt`, separated by double vertical bars (`||`). Multiple requests, of the same or different types, can be combined on one `--i` line.
-
-Supported request types:
-
-| Type | Meaning |
+| Statement / action | Effect |
 |---|---|
-| `t` | **Target** — prompts the player to select a token via Roll20's target query. `Prompt` is the label shown in the "Choose Target" window (e.g. `Choose Target: Missile1Target`). The selected token's ID is stored in the string variable `VariableName`. |
-| `q` | **Query** — prompts the player via a Roll20 roll query (`?{...}`). `Prompt` is the query text, without the surrounding `?{}`. The response is stored in the string variable `VariableName`. |
-
-When execution reaches an `--i` line, ScriptCards stashes the remainder of the script (resuming at the next line) in memory, hides the card for the current pass, and whispers the player the prompt with a button. Clicking the button responds to the requested targets/queries and resumes the script where it left off, with each result available as `[&VariableName]`.
-
-Example:
-
-```
---iScriptCards needs additional information to continue;Click to select a target and provide information|t;MyNewTarget;Missile1Target||q;MyNameIs;What is your name?
-```
-
-This whispers "ScriptCards needs additional information to continue" along with a button labeled "Click to select a target and provide information". Clicking it asks the player to choose a target token (labeled `Missile1Target` in the target picker, stored in `[&MyNewTarget]`) and answer a text prompt ("What is your name?", stored in `[&MyNameIs]`).
-
-A `q` request's prompt can include dropdown options, using the same `Question|Option1|Option2|...` syntax as a normal Roll20 roll query:
+| `--%\|` | End of the loop body. Advance and loop again, or finish. |
+| `--%!\|` | Break: leave the loop immediately (execution continues after the next `--%\|`). |
+| `--?Condition\|%` | Continue: skip the rest of this pass. In `while`/`until` loops this ends the loop. |
+| `--?Condition\|%!` | Break, from a conditional. |
+| `--cValue\|match:%!` | Break, from a case statement. |
 
 ```
-q;UserName;What is your name?|Fred|Bob|Sally|Nancy
+--%i|1;10
+  --=Roll|1d20
+  --?[$Roll.Base] -eq 1|%
+  --+Roll [&i]|[$Roll]
+  --?[$Roll.Base] -eq 20|%!
+--%|
 ```
 
-This presents a dropdown with four choices instead of a free-text field.
+Loops can be nested. Each loop needs its own `--%|`, and a loop variable name should not be reused by a loop nested inside it (a warning is logged). A break searches forward for the **next** `--%|`, so issue it from the innermost loop's own body. Don't rely on a loop variable's value after its loop ends.
+
+### Exiting a script (`--X`)
+
+`--X|` stops execution and outputs the card. Use it to end the main script before your procedures, or to stop early. Libraries are always separated from your script by an automatic `--X|`. In a [reentrant script](#reentrant-scripts), `--X|` also saves the script's state so a button can resume it.
 
 ---
 
 ## Output & Card Formatting
 
-### Basic output line
+### Output lines: `--+` and `--*`
 
 ```
---+Label|Content
+--+Tag|Content
+--*Tag|Content
 ```
 
-Produces a labeled row on the card. An unlabeled row can be produced with `--+|Content` (empty label).
+- `--+` adds a row to the card. The tag (if any) is shown in **bold**, followed by the content. Use an empty tag (`--+|Text`) for a plain row.
+- `--*` adds a row to a **separate GM-only card**, whispered to `gmoutputtarget` (`gm` by default; `self` sends it to the player who ran the script). No GM card is sent if the script has no `--*` lines.
+- Rows alternate between the odd and even row colors and fonts.
+- Roll references in output lines are shown as [highlighted roll boxes](#roll-highlighting). [Inline formatting](#inline-formatting) is applied.
+- `--#outputtagprefix` and `--#outputcontentprefix` are added before every subsequent tag and content.
+- Only `--+` and `--*` lines (and `+`/`*` conditional actions) produce output. All other statements are silent.
 
-### Inline formatting tags
+### Card anatomy and delivery
 
-This is the complete, verified list from the source's inline-formatting processor — every one of these is a straight text replacement performed on output content before it's placed on the card.
+A card has an optional **emote** area, a **title** area (title and left/right subtitles separated by `subtitleseparator`), and the **body** rows.
 
-**Text style**
+- **Emote area:** shown when `emotetext` is set, or when `sourcetoken`/`targettoken` are set (their token images appear left and right). `--#emotestate|hidden` turns the emote area off. `emotesourcetokenoverride`/`emotetargettokenoverride` replace the images with any URL.
+- **Delivery:** by default the card is posted publicly (via `/desc`). `--#whisper|gm`, `--#whisper|self`, or a comma-separated list of player/character names whispers it instead. `--#showfromfornonwhispers|1` shows the sender's name on public cards.
+- `--#hidecard|1` suppresses the card entirely. `--#hidetitlecard|1` omits the title area.
+- `--~|system;dropoutputlines;direct` (or `gmonly`, or `all`/`both`) discards the lines output so far.
 
-| Tag | Renders as |
+### Inline formatting
+
+Inline formatting is applied to `--+` and `--*` output, subtitles (`leftsub`/`rightsub`, but **not** `title`), handout notes created or changed with `--!oh`/`--!h`, and (if `--#formatoutputforobjectmodification|1`) to `--!t` and generic `--!` values. `--#disableinlineformatting|1` turns it off. Formatting tags cannot be nested inside another tag of the same type.
+
+**Text**
+
+| Tag | Result |
 |---|---|
-| `[B]...[/B]` | Bold |
-| `[I]...[/I]` | Italic |
-| `[U]...[/U]` | Underline |
-| `[S]...[/S]` | Strikethrough |
-| `[Q]...[/Q]` | Blockquote (indented) |
-| `[#xxx]...[/#]` or `[#xxxxxx]...[/#]` | Colored text — 3- or 6-digit hex code, no `#` needed inside the closing tag |
-| `[F123]...[/F]` | Font size in px — e.g. `[F18]big text[/F]` |
-| `[F:FontName:123]...[/F]` | Font family, with optional size in px — e.g. `[F:Georgia:16]...[/F]` |
+| `[b]...[/b]` | **Bold** |
+| `[i]...[/i]` | *Italic* |
+| `[u]...[/u]` | Underline |
+| `[s]...[/s]` | Strikethrough |
+| `[q]...[/q]` | Indented block quote |
+| `[#F00]...[/#]`, `[#FF0000]...[/#]` | Colored text (3- or 6-digit hex) |
+| `[F18]...[/F]` | Font size in pixels, as a block (starts a new line) |
+| `[F:Georgia:16]...[/F]` | Font family and optional size, inline (no line break) |
 
-**Alignment / layout**
+**Layout**
 
-| Tag | Renders as |
+| Tag | Result |
 |---|---|
-| `[C]...[/C]` | Centered block |
-| `[L]...[/L]` | Left-aligned block |
-| `[R]...[/R]` | Right-aligned block (floated right, with a clearing div after) |
-| `[J]...[/J]` | Justified block |
-| `[hr]` | Horizontal rule |
-| `[hr #color]` | Horizontal rule with a custom border color |
+| `[c]...[/c]` | Centered |
+| `[l]...[/l]` | Left-aligned |
+| `[r]...[/r]` | Right-aligned |
+| `[j]...[/j]` | Justified |
 | `[br]` | Line break |
+| `[hr]`, `[hr #3333AA]` | Horizontal rule, optionally colored |
+| `[p]...[/p]`, `[p attrs]` | Paragraph |
+| `[h1]...[/h1]` through `[h5]...[/h5]` | Headings |
 
-**Tables**
+**Tables**: `[t attrs]...[/t]`, `[tr attrs]...[/tr]`, `[th attrs]...[/th]`, `[td attrs]...[/td]`. Any attributes are passed through to the HTML tag. Everything from `[t]` to `[/t]` must be in a **single** output statement, because the card itself is a table and splitting a table across several `--+` lines breaks the layout. (The statement can still span several lines of text in your script, or you can build the table in a string variable first.) For example:
 
-| Tag | Renders as |
-|---|---|
-| `[t]...[/t]` or `[t attrs]...[/t]` | `<table>` |
-| `[tr attrs]...[/tr]` | Table row, styled with the `tablestyle` template piece |
-| `[td attrs]...[/td]` | Table cell, styled with the `tdstyle` template piece |
-| `[th attrs]...[/th]` | Table header cell, styled with the `thstyle` template piece |
-| `[p]...[/p]` or `[p attrs]...[/p]` | Paragraph |
-
-Any `attrs` you include (e.g. `colspan="2"`) pass straight through onto the generated HTML tag.
-
-**Headers**
-
-`[h1]...[/h1]` through `[h5]...[/h5]` — each styled via its own template piece (`h1style` through `h5style`).
+```
+--+|[t border=1 width=100%][tr][th]Name[/th][th]HP[/th][/tr][tr][td]Goblin[/td][td style="text-align:right"]7[/td][/tr][/t]
+```
 
 **Media**
 
-| Tag | Renders as |
+| Tag | Result |
 |---|---|
-| `[img ...]url[/img]` | `<img ... src="url">` — attributes like `width=` / `height=` go inside the opening tag as usual |
-| `[webm]url[/webm]` | An autoplaying, looping, muted-by-default `<video>` element |
-| `[sm]MarkerName[/sm]` | Renders the named status-marker icon inline as an image |
+| `[img width=64 height=64]URL[/img]` | Image. Attributes go in the opening tag. |
+| `[webm]URL[/webm]` | Auto-playing, looping video. |
+| `[sm]MarkerName[/sm]`, `[sm width=20]MarkerName[/sm]` | The image of a token/status marker (including custom marker sets). |
 
-**Fake/decorative roll display**
+**Dice glyphs:** `[d4]N[/d4]`, `[d6]N[/d6]`, `[d8]N[/d8]`, `[d10]N[/d10]`, `[d12]N[/d12]`, `[d20]N[/d20]` show the number N as a die face, colored and sized by `dicefontcolor` and `dicefontsize`. `--#usehollowdice|1` switches to outlined dice.
 
-````
-[roll]Text[/roll]
-[roll:c]Text[/roll]   -- styled as a crit
-[roll:f]Text[/roll]   -- styled as a fumble
-````
+**Fake rolls:** `[roll]Text[/roll]`, `[roll:c]Text[/roll]` (crit style), `[roll:f]Text[/roll]` (fumble style) wrap any text in a roll-style box with a tooltip.
 
-Wraps arbitrary text in the same tooltip/highlight styling used for real dice rolls (normal/crit/fumble), without it being an actual roll — useful for displaying a precomputed or narrative "roll-looking" value.
+### Buttons
 
-**Dice-font glyphs**
-
-`[d4]N[/d4]`, `[d6]N[/d6]`, `[d8]N[/d8]`, `[d10]N[/d10]`, `[d12]N[/d12]`, `[d20]N[/d20]` — renders the number `N` as a themed die-face glyph in the corresponding die's font, colored/sized via the `dicefontcolor`/`dicefontsize` settings. Setting `usehollowdice` to a non-default value switches to the font's lowercase (hollow-style) glyph set.
-
-**Buttons**
-
-Three distinct button tags, all sharing the same optional customization syntax:
-
-````
-[button]Title::Action[/button]
-[button:#TextColor:#BgColor:NNNpx:Hover Text]Title::Action[/button]
-````
-
-The customization segment (everything between `button` and the closing `]`) is optional and order-flexible — the parser just scans each `:`-separated piece: the first one starting with `#` is treated as text color, a second `#` piece as background color, a piece ending in `px` as font size, and anything else as hover-text. Omit whichever you don't need.
-
-| Tag | Behavior |
+| Tag | Clicking it... |
 |---|---|
-| `[button]Title::Action[/button]` | Clicking sends `Action` as a chat command (with leading-underscore-to-`--` escaping applied unless `dontcheckbuttonsforapi` is set) |
-| `[sheetbutton]Title::CharacterOrTokenID::AbilityName[/sheetbutton]` | Runs an ability on a specific character sheet. The middle parameter is resolved flexibly — it's tried as a character ID, then as a token ID (using the token's represented character), then as a character name match, in that order |
-| `[rbutton]Title::ReentryLabel[/rbutton]` | Reentrant button — clicking re-invokes the script via `!sc-reentrant`, jumping to the `--:ReentryLabel|` label with the current `reentrant` key |
+| `[button]Caption::Action[/button]` | Sends `Action` to chat (an API command, an ability call, and so on). |
+| `[sheetbutton]Caption::Character::Ability[/sheetbutton]` | Runs an ability. `Character` can be a character ID, a token ID (its represented character is used), or a character name. |
+| `[rbutton]Caption::Label;Value[/rbutton]` | Re-enters the current [reentrant script](#reentrant-scripts) at `Label`, with `Value` in `[&reentryval]`. |
 
-Example with full customization:
-````
-[button:#FFFFFF:#8B0000:14px:Click to attack!]Attack::!script {{ --+|Attack rolled! }}[/button]
-````
-
-**Colors can be dynamic, not just literal hex codes** — variable expansion happens *before* the button-tag regex runs, so a customization slot can be a variable reference that resolves to a color at runtime. This is used extensively in the 5E Character Action Menu to toggle button colors on/off (e.g., active vs. inactive modifier buttons):
+**Per-button styling.** Add options after the tag name, separated by colons: the first `#color` is the text color, a second `#color` is the background, a value ending in `px` is the font size, and anything else is a hover tooltip.
 
 ```
---&nbuttoncolor|#[&GAM_Button_Inactive_Color]
---C[&currentAdvantageMode]|0:&nbuttoncolor;#[&GAM_Button_Active_Color]|...
-[rbutton:#FFFFFF:[&nbuttoncolor]]N::SET_ADV_MODE;0[/rbutton]
+[button:#FFFFFF:#8B0000:14px:Swing your sword!]Attack::!script !{!{ _+|Attack! !}!}[/button]
+[rbutton:#FFF:[&BtnColor]]Toggle::TOGGLE[/rbutton]
 ```
 
-Here the background-color slot is `[&nbuttoncolor]` rather than a literal `#RRGGBB` — a case statement (see [Additional Command Families → Case Statement](#case-statement)) sets `nbuttoncolor` to one hex value or another depending on current state, and the button picks that up when the line is output.
+Colors can come from variables, as in the second example, because references are resolved before formatting. Settings such as `buttonbackground`, `buttontextcolor`, `buttonfontsize`, `buttonfontface`, `buttonpadding`, `buttonbordercolor`, `buttonbackgroundimage` and `buttonwidth` style all later buttons.
 
-### Literal/unprocessed text blocks
+**Writing button actions**
 
-Text wrapped in `${ ... $}` is treated as **literal** and is not split into separate script lines or run through variable-replacement processing. This is essential when embedding another ScriptCards script (or any content containing `--`, `{{`/`}}`, or characters that would otherwise be parsed) inside a value:
+- In `[button]` and `[sheetbutton]` actions, an `_` at the start or after a space becomes `--`, so you can embed ScriptCards or other Mod commands: `[button]Heal::!script !{!{ _+Healed|for 5 !}!}[/button]` (`!{!{`/`!}!}` keep the inner braces from ending the outer script). Turn this off with `--#dontcheckbuttonsforapi|1`.
+- To embed a full script that contains `--` or `{{ }}`, a [literal block](#literal-text-blocks) with `!{!{`/`!}!}` is often easier.
+- To run an ability by name: `[button]Cast::~CharacterName|AbilityName[/button]`, or use `[sheetbutton]`.
+- To run a collection macro, prefix it so that Roll20 treats it as an API command: `[button]Run::!&#13;#MacroName[/button]`.
+- To ask a roll query when the button is clicked (rather than when the script runs), build `?{` from pieces (see [Building strings](#building-strings-that-roll20-would-otherwise-interpret)).
+
+### Override templates
+
+`--#overridetemplate|name` replaces the standard card look with an HTML template. Most visual settings are then ignored. Template names are case sensitive. An unknown name logs a warning and falls back to the standard card.
+
+Available templates:
+
+- Built in: `dnd5e`, `dnd1e_green`, `dnd1e_amber`.
+- All of the genre templates from Keith Curtis's **Supernotes** mod, if it is installed.
+- Your own templates, defined as abilities on a character named `ScriptCards_TemplateMule`. The ability name is the template name.
+
+A custom template ability contains `key::value` pairs separated by `||`. Write `<` and `>` in HTML as `{` and `}`, so the template itself cannot contain curly braces:
 
 ```
---!t:[&TID]|tooltip:${ !script !{!{ --+Hello|Tooltip! !}!} $}|name:Just For Fun
+boxcode::{div style='background-color: #18769c; display: block; padding: 5px; color: black; font-family: sans-serif;'}||
+titlecode::{div style='margin: 0.5em 1em 0.25em 1em; font-size: 16px; font-variant: small-caps; font-weight: bold;'}||
+textcode::{/div}{div}{div style='font-weight: normal; display: block; margin: 0 1em 0 1em;'}||
+buttonwrapper::{div style='display:block;'}||
+buttonstyle::style='display:inline-block; font-size: 10px; color:#000; padding: 2px; background-color: transparent; border: 1px solid black;'||
+footer::
 ```
 
-Because Roll20 treats a literal `{{`/`}}` pair specially, use the escape sequences `!{!{` and `!}!}` to represent literal `{{` and `}}` characters inside a script (this became reliable/supported as of v3.0.22a; prior versions only extracted the outermost `{{`/`}}` pair).
+The required keys are `boxcode`, `titlecode`, `textcode`, `buttonwrapper`, `buttonstyle`, and `footer`. Optional style-only keys (CSS that goes inside `style='...'`) are `subtitlestyle`, `tablestyle` (used for `[tr]`), `thstyle`, `tdstyle`, and `h1style`–`h5style`. For example, `subtitlestyle::font-size:24pt; font-family:Impact; color:red;`. Run `!sc-reloadtemplates` after editing the mule.
+
+In template mode, buttons use the template's `buttonstyle`, and per-button color/size options are ignored.
 
 ---
 
-## Card Settings Reference
+## Card Settings Reference (`--#`)
 
-Settings are configured with `--#SettingName|Value`. **Any key in the source's `defaultParameters` object can be set this way** — there's no separate whitelist; the settings handler just checks whether the name (after alias resolution) exists in the parameters table. Below is the **complete list, pulled directly from source**, organized by purpose, with the real default value for each. This replaces the earlier skeleton table entirely.
+```
+--#settingname|value
+```
 
-### Aliases
+- Setting names are **case-insensitive**. Any name in the table below can be set. Unknown names are ignored.
+- Settings take effect from the point they are executed. **Card-wide** settings (title, subtitles, whisper, card colors, and so on) use whatever value is in effect when the card is assembled at the end. **Per-line** settings (row colors, button styles, output prefixes, roll highlight colors, delimiters, and so on) affect output and statements that come after them, and can be changed between lines.
+- **Boolean** settings accept `1`, `true`, `yes`, `on`, or `show` as on. Any other value is off.
+- **Color** settings accept `#RGB`/`#RRGGBB`/`#RRGGBBAA` or the same digits without `#`. An empty value means transparent.
+- Read a setting's current value with [`[~setting]`](#setting-references-setting) or `--~Var|system;readsetting;setting`.
+- Save a group of settings for reuse with [`--ssettings`](#stored-settings-groups). A stored group named **`Default`** is applied automatically to every script.
 
-A handful of setting names have accepted aliases — using either name has the same effect:
+**Aliases:** `tablebackgroundcolor` → `tablebgcolor`, `titlecardbackgroundcolor` → `titlecardbackground`, `buttonbackgroundcolor` → `buttonbackground`, `nominmaxhilight` → `nominmaxhighlight`, `concatentioncharacter` → `concatenationcharacter`, `reentry` → `reentrant`, `storagecharacterid` → `storagecharid` (3.0.27+), and `subtitleseperator` also sets `subtitleseparator`.
 
-| Alias | Resolves to |
-|---|---|
-| `tablebackgroundcolor` | `tablebgcolor` |
-| `titlecardbackgroundcolor` | `titlecardbackground` |
-| `nominmaxhilight` | `nominmaxhighlight` |
-| `norollhilight` | `norollhighlight` |
-| `buttonbackgroundcolor` | `buttonbackground` |
-| `concatentioncharacter` *(sic, misspelled in source)* | `concatenationcharacter` |
-| `reentry` | `reentrant` |
-
-### Card structure & behavior
-
-| Setting | Default | Purpose |
-|---|---|---|
-| `reentrant` | `0` | Enables reentrant/stashed-state behavior, keyed by the given string |
-| `title` | `ScriptCards` | Card title text |
-| `leftsub` / `rightsub` | `""` | Left/right subtitle text |
-| `subtitleseparator` | ` ♦ ` | Separator shown between subtitle elements |
-| `tooltip` | `Sent by ScriptCards` | Tooltip text on the card |
-| `whisper` | `""` | Whisper target (blank = public) |
-| `sourcetoken` / `targettoken` | `""` | Sets the token used for `[*S:...]`/`[*T:...]`; also auto-populates `sourcecharacter`/`targetcharacter` if the token represents a character |
-| `activepage` | `""` | Set to `playerpage` to use the campaign's current player-ribbon page, or a page ID directly |
-| `debug` | `0` | Enables verbose console logging of internal processing |
-| `hidecard` | `0` | Suppress the entire card for this pass |
-| `hidetitlecard` | `0` | Suppress just the title portion |
-| `dontcheckbuttonsforapi` | `0` | — |
-| `roundup` | `0` | Rounds fractional dice results up instead of down |
-| `overridetemplate` | `none` | Use an alternate visual template instead of default card styling |
-| `parameterdelimiter` | `;` | Delimiter character used to split function parameters |
-| `concatenationcharacter` | `+` | Character that triggers string-variable append instead of replace |
-| `formatoutputforobjectmodification` | `0` | — |
-| `executionlimit` | `40000` | Max processing iterations before the script is halted (loop-safety limit) |
-| `inlineconditionseparator` | `\|` | Separator used in inline `[?...]` conditionals |
-| `deferralcharacter` | `^` | Escape character used when building deferred calls to other APIs (SelectManager/ZeroFrame/Fetch) via `--@` |
-| `locale` | `en-US` | *(Not actually supported by Roll20's JS sandbox per an inline source comment)* |
-| `timezone` | `America/New_York` | — |
-| `hpbar` | `3` | Which token bar (1–3) is treated as HP by default |
-| `outputtagprefix` | `""` | Prefix added before every output line's tag/label |
-| `outputcontentprefix` | `" "` | Prefix added before every output line's content |
-| `enableattributesubstitution` | `0` | Enables recursive `@{...}` attribute substitution |
-| `formatinforequesttext` | `0` | Set to `1` to run an `--i` [Information Request](#information-requests---i)'s prompt text through inline formatting before whispering it |
-| `explodingonesandaces` | `0` | — |
-| `functionbenchmarking` | `0` | Logs per-procedure call counts and total execution time after the script finishes |
-| `limitmaxbarvalues` | `0` | Caps `--!t` bar-value writes at the bar's max |
-| `gmoutputtarget` | `gm` | Where `--*` (GM-only output) lines are sent; set to `self` to whisper the executing player instead |
-| `storagecharid` | `""` | Character ID used for subsequent `--s`/`--l` persistent-storage statements |
-| `beaconsheet` | `0` | Enables Beacon (new-format) sheet field support (`b-`/`c-` prefixes) |
-| `dontnotifyobservers` | `0` | Suppresses notifying other API scripts of token changes made by this script |
-| `titletextalign` | `center` | CSS `text-align` for the title text specifically |
-| `disablevariableexpansion` | `0` | Disables `[...]` variable expansion globally for the script |
-
-### Parsing/processing toggles
-
-Each of these gates a specific stage of the interpreter's normal processing — useful for edge cases where a script's literal text is being misinterpreted. Traced against the current source:
+### Behavior and delivery
 
 | Setting | Default | Description |
 |---|---|---|
-| `allowplaintextinrolls` | `0` | Governs whether a trailing bare word at the end of a roll expression is passed through as literal text rather than rejected. See note below. |
-| `showfromfornonwhispers` | `0` | When enabled, non-whispered card output shows the sending player's name as the chat "from" speaker (normally blank/anonymous). |
-| `allowinlinerollsinoutput` | `0` | When off (default), strips any literal `[[`/`]]` left in rendered output (replaced with spaces) so Roll20 doesn't mistake it for a native inline roll. Enabling it leaves them intact. |
-| `nominmaxhighlight` | `0` | Forces a roll's display style to "normal" even if it would otherwise qualify for crit/fumble (min/max) highlighting. |
-| `norollhighlight` | `0` | Forces a roll's display style to "none," overriding crit/fumble/normal highlighting entirely. |
-| `disablestringexpansion` | `0` | *Currently inert* — declared and saved as a setting, but not read anywhere in the current source. |
-| `disablerollvariableexpansion` | `0` | *Currently inert* — declared and saved as a setting, but not read anywhere in the current source. |
-| `disableparameterexpansion` | `0` | *Currently inert* — declared and saved as a setting, but not read anywhere in the current source. |
-| `disablerollprocessing` | `0` | When enabled, skips dice-roll parsing/execution entirely. |
-| `disableattributereplacement` | `0` | *Currently inert* — declared and saved as a setting, but not read anywhere in the current source. |
-| `attemptattributeparsing` | `0` | When enabled, attempts to resolve calculated/auto-calc character-sheet attributes instead of returning their raw stored value. |
-| `disableinlineformatting` | `0` | When enabled, skips ScriptCards' own inline formatting tags (`[b]`, `[i]`, etc.) and returns the output line unprocessed. |
+| `title` | `ScriptCards` | Card title. Not inline-formatted (use `leftsub`/`rightsub` for formatted text or images). |
+| `leftsub` / `rightsub` | (empty) | Subtitles. If only one is set, it is centered. |
+| `subtitleseparator` | ` ♦ ` | Text between the two subtitles. |
+| `whisper` | (empty) | Whisper the card: `gm`, `self`, or a comma-separated list of names. Empty means public. |
+| `gmoutputtarget` | `gm` | Recipient of `--*` lines (`self` = the sender). |
+| `showfromfornonwhispers` | `0` | Show the sender's name on public cards. |
+| `hidecard` | `0` | Do not send the card. |
+| `hidetitlecard` | `0` | Omit the title/subtitle area. |
+| `sourcetoken` / `targettoken` | (empty) | Token for `[*S:...]`/`[*T:...]` and for S/T shorthand in `--!` statements. Also shows the token image in the emote area. |
+| `activepage` | (empty) | Page used by `[*P:...]` references: a page ID, or `playerpage` for the player-ribbon page. |
+| `reentrant` | `0` | Name under which a [reentrant script](#reentrant-scripts) saves its state. |
+| `executionlimit` | `40000` | Maximum statements executed before the script is stopped. |
+| `debug` | `0` | Log details of every line, setting, and reference to the API console. |
+| `functionbenchmarking` | `0` | Log procedure call counts, Beacon performance data, execution time, and lines executed when the script ends. |
+| `overridetemplate` | `none` | Use an [override template](#override-templates). |
+| `storagecharid` | (`ScriptCards_Storage` ID) | Character used by the typed `--s` save and `--l` load statements. Alias: `storagecharacterid` (3.0.27+). See [Typed storage](#typed-storage-on-scriptcards_storage). |
+| `beaconsheet` | `0` | Enable [Beacon sheet](#beacon-sheet-support-dd-2024-and-other-new-sheets) routing. |
+| `timezone` | `America/New_York` | IANA time zone for `system;date` functions. |
+| `locale` | `en-US` | Locale passed to `system;date` functions. (Roll20's sandbox may ignore it.) |
+| `usersetting0` – `usersetting9` | (empty) | Free settings for your own use. Not used by ScriptCards, but stored and loaded with settings groups. |
 
-> **Potential issue under review:** `allowplaintextinrolls` is checked as `cardParameters.allowplaintextinrolls !== 0` — comparing the setting (a string, `"0"`/`"1"`) to the *number* `0` with strict inequality. A string is never strictly equal to a number, so this condition is `true` regardless of the setting's actual value — in the current source, this flag appears to always behave as if enabled. Flagged here for confirmation rather than treated as a fixed bug.
+### Parsing and processing
 
-### Fonts, colors, and card visual styling
+| Setting | Default | Description |
+|---|---|---|
+| `parameterdelimiter` | `;` | Separator for function, procedure, loop, and action parameters. |
+| `concatenationcharacter` | `+` | Leading character that makes `--&` append instead of assign. |
+| `inlineconditionseparator` | `\|` | Separator inside `[?cond\|true\|false]`. |
+| `deferralcharacter` | `^` | Deferral marker for meta-script syntax in [`--@` calls](#api-calls---). |
+| `disablevariableexpansion` | `0` | Stop resolving `[...]` references. |
+| `disableinlineformatting` | `0` | Stop applying inline formatting. |
+| `disablerollprocessing` | `0` | Stop processing roll expressions. Roll assignments made while it is on do not set their variable. |
+| `enableattributesubstitution` | `0` | Resolve `@{attr}` references found inside attribute values returned by `[*...]`. |
+| `attemptattributeparsing` | `0` | Like `enableattributesubstitution`, and also convert `floor()`, `ceil()`, `[[ ]]` and parentheses so that calculated attributes can be used in rolls. |
+| `formatinforequesttext` | `0` | Apply inline formatting to `--i` prompt text. |
+| `formatoutputforobjectmodification` | `0` | Apply inline formatting to `--!t` and generic `--!` values. |
+| `dontcheckbuttonsforapi` | `0` | Don't convert `_` to `--` in button actions. |
+| `allowinlinerollsinoutput` | `0` | Leave `[[`/`]]` in output. Normally they are replaced with spaces so that Roll20 doesn't treat them as inline rolls. |
+| `roundup` | `0` | Make `\` integer division round up. |
+| `limitmaxbarvalues` | `0` | When `--!t` sets `barN_value`, cap it at `barN_max`. |
+| `dontnotifyobservers` | `0` | Don't notify [observer Mods](#for-mod-developers) of token changes made by `--!t`. |
+| `explodingonesandaces` | `0` | Count 1s and maximums from explosion rerolls in `.Ones`/`.Aces`. |
+| `nominmaxhighlight` | `0` | Always use the normal roll style. |
+| `norollhighlight` | `0` | Show rolls without a highlight box. |
+
+### Title area
 
 | Setting | Default |
 |---|---|
-| `tableborder` | `2px solid #000000;` |
-| `tablebgcolor` | `#EEEEEE` |
-| `tableborderradius` | `6px;` |
-| `tableshadow` | `5px 3px 3px 0px #aaa;` |
 | `titlecardbackground` | `#1C6EA4` |
-| `titlecardgradient` | `0` |
-| `titlecardbackgroundimage` | `""` |
+| `titlecardbackgroundimage` | (empty). CSS `background-image` value, for example `url('...')` or `linear-gradient(to right, Lavender, Indigo)`. |
+| `titlecardgradient` | `0`. Any other value applies a built-in light vertical gradient. |
 | `titlecardbottomborder` | `2px solid #444444;` |
 | `titlefontface` | `Contrail One` |
 | `titlefontsize` | `1.2em` |
 | `titlefontlineheight` | `1.2em` |
 | `titlefontweight` | `strong` |
 | `titlefontstyle` | `normal` |
-| `titlefontshadow` | `-1px 1px 0 #000, 1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;` |
 | `titlefontcolor` | `#FFFFFF` |
-| `lineheight` | `normal` |
-| `subtitlefontsize` | `13px` |
+| `titlefontshadow` | `-1px 1px 0 #000, 1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;` |
+| `titletextalign` | `center` |
 | `subtitlefontface` | `Tahoma` |
+| `subtitlefontsize` | `13px` |
 | `subtitlefontcolor` | `#FFFFFF` |
-| `bodyfontsize` | `14px;` |
-| `bodyfontface` | `Helvetica` |
-| `bodybackgroundimage` | `""` |
-| `oddrowbackground` / `evenrowbackground` | `#D0E4F5` / `#eeeeee` |
-| `oddrowbackgroundimage` / `evenrowbackgroundimage` | `""` |
-| `oddrowfontcolor` / `evenrowfontcolor` | `#000000` |
-| `rollfontface` | `helvetica` |
-| `dicefontcolor` | `#1C6EA4` |
-| `dicefontsize` | `3.0em` |
-| `usehollowdice` | `0` |
 
-### Roll highlight colors (crit/fumble)
+### Card body
 
 | Setting | Default |
 |---|---|
+| `tablebgcolor` | `#EEEEEE` (card background, normally hidden by rows) |
+| `tableborder` | `2px solid #000000;` |
+| `tableborderradius` | `6px;` |
+| `tableshadow` | `5px 3px 3px 0px #aaa;` |
+| `bodyfontface` | `Helvetica` |
+| `bodyfontsize` | `14px;` |
+| `bodybackgroundimage` | (empty). Setting it makes both row backgrounds transparent. |
+| `lineheight` | `normal` |
+| `oddrowbackground` / `evenrowbackground` | `#D0E4F5` / `#eeeeee` |
+| `oddrowbackgroundimage` / `evenrowbackgroundimage` | (empty). Setting one makes that row background transparent. |
+| `oddrowfontcolor` / `evenrowfontcolor` | `#000000` |
+| `outputtagprefix` | (empty). Text added before each output tag. |
+| `outputcontentprefix` | (a single space). Text added before each output content. |
+
+### Emote area
+
+| Setting | Default |
+|---|---|
+| `emotetext` | (empty) |
+| `emotestate` | `visible`. Any other value hides the emote area. |
+| `emotebackground` | `#f5f5ba` |
+| `emotefont` | `Georgia` |
+| `emotefontweight` | `bold` |
+| `emotefontsize` | `14px` |
+| `emotefontcolor` | (empty) |
+| `emotesourcetokensize` / `emotetargettokensize` | `50` (pixels; give just the number) |
+| `emotesourcetokenoverride` / `emotetargettokenoverride` | `0`. Set to an image URL to replace the token image. |
+
+### Rolls and dice glyphs
+
+| Setting | Default |
+|---|---|
+| `rollfontface` | `helvetica` |
 | `rollhilightlineheight` | `1.0em` |
 | `rollhilightcolornormal` | `#FFFEA2` |
 | `rollhilightcolorcrit` | `#88CC88` |
 | `rollhilightcolorfumble` | `#FFAAAA` |
 | `rollhilightcolorboth` | `#8FA4D4` |
+| `dicefontcolor` | `#1C6EA4` |
+| `dicefontsize` | `3.0em` |
+| `usehollowdice` | `0` |
 
-### Crit/fumble thresholds by die size
-
-These default to the die's natural max (crit) and `1` (fumble) — override any of these to change what counts as a crit/fumble for a given die size when using `--~|roll;setrollhighlight`:
-
-`critd20` (20), `critd100` (100), `critd10` (10), `critd8` (8), `critd6` (6), `critd4` (4), `fumbled20` (1), `fumbled100` (1), `fumbled10` (1), `fumbled8` (1), `fumbled6` (1), `fumbled4` (1).
-
-### Emote block styling
-
-| Setting | Default |
-|---|---|
-| `emotetext` | `""` |
-| `emotebackground` | `#f5f5ba` |
-| `emotefont` | `Georgia` |
-| `emotefontweight` | `bold` |
-| `emotefontsize` | `14px` |
-| `emotestate` | `visible` |
-| `emotefontcolor` | `""` |
-| `emotesourcetokensize` / `emotetargettokensize` | `50` |
-| `emotesourcetokenoverride` / `emotetargettokenoverride` | `0` |
+Advanced: the full CSS of the roll boxes is stored in the settings `stylenormal`, `stylecrit`, `stylefumble`, `styleboth`, and `stylenone`. These can be replaced with `--#`. `!{settingname}` placeholders inside them are filled from the color/size settings.
 
 ### Buttons
 
 | Setting | Default |
 |---|---|
 | `buttonbackground` | `#1C6EA4` |
-| `buttonbackgroundimage` | `""` |
+| `buttonbackgroundimage` | (empty) |
 | `buttontextcolor` | `White` |
 | `buttonbordercolor` | `#999999` |
 | `buttonfontsize` | `x-small` |
@@ -944,916 +1335,1148 @@ These default to the die's natural max (crit) and `1` (fumble) — override any 
 | `buttonpadding` | `5px` |
 | `buttonwidth` | `auto` |
 
-### User-defined free storage
+### Settings with no current effect
 
-`usersetting0` through `usersetting9` — all default to `""`. ScriptCards itself never reads these; they exist purely as ten free slots for script authors' own use, and are included when saving/loading "allsettings."
-
----
-
-## Dice Rolling
-
-ScriptCards has its own built-in dice roller, invoked via `--=VariableName|Expression` (see [Roll Variables](#roll-roll-variables) above).
-
-> ⚠️ **Critical:** ScriptCards does **not** parse Roll20 native inline rolls (`[[ ... ]]`). Use ScriptCards' own `--=` roll statements instead. Mixing native inline-roll syntax into a ScriptCards script will not produce the expected result.
-
-Roll results can be styled with a highlight for crits/fumbles:
-
-```
---~|roll;setrollhighlight;RollVarName;identifier
-```
-where `identifier` is one of `none`, `crit`, `fumble`, or `both`. (`sethighlight` is an accepted alias for this same function.)
-
-Rolled/kept/dropped dice from a roll (e.g., advantage rolls, keep-highest expressions) can be extracted into a standalone array:
-
-```
---~|array;fromrollvar;ArrayName;RollVariableName;type
-```
-where `type` is `rolled`, `kept`, or `dropped`.
-
-Rollable Table references use `[T#TableName]`. As of v3.0.0a, table roll results include a `.tableEntryWeight` property reflecting the weight value of the matched table entry.
+These exist and can be set (and stored), but nothing in the current interpreter reads them: `allowplaintextinrolls` (plain text is always copied into the roll text), `hpbar`, `disablestringexpansion`, `disablerollvariableexpansion`, `disableparameterexpansion`, `disableattributereplacement`, and the crit/fumble thresholds `critd4`–`critd100` / `fumbled4`–`fumbled100`. To treat other results as crits, use [`roll;sethighlight`](#roll-highlighting).
 
 ---
 
-## Dice Roll Formula Syntax
+## User Interaction
 
-Each `NdX`-style term inside a `--=VariableName|...` roll expression is matched against a single
-combined format regex before being rolled (confirmed in `handleDiceFormats`), so modifiers must
-appear as a single unbroken token — no spaces inside `3d8kh1r<2`, for example.
+The Roll20 API cannot open dialogs or ask a player anything mid-script. Roll queries (`?{...}`) in a script are all asked **before** the script starts, even if the code containing them never runs. ScriptCards provides three tools to work around this.
 
-### Customizing dice rolls
+### Information requests (`--i`)
 
-| Format Pattern | Example | Description |
+An information request pauses the script, whispers the player a button, and resumes the script on the next line once the player clicks it and answers.
+
+```
+--iPromptText;ButtonCaption|type;VariableName;Prompt||type;VariableName;Prompt...
+```
+
+- **`PromptText`** is whispered to the player who ran the script. It is inline-formatted if `--#formatinforequesttext|1`.
+- **`ButtonCaption`** is the label of the button.
+- The content is one or more requests separated by `||`. Each request is `type;VariableName;Prompt`:
+
+| Type | Asks for | Stored in `[&VariableName]` |
 |---|---|---|
-| `XdY` | `3d8` | Simple format. Roll a Y-sided die X times |
-| `XdYkhZ` | `2d20kh1` | Roll Y-sided die X times and keep the highest Z number of dice |
-| `XdYklZ` | `4d6kl3` | Roll Y-sided die X times and keep the lowest Z number of dice |
-| `XdY>Z` | `5d6>3` | Roll Y-sided die X times and count a 1 for each roll greater than Z |
-| `XdY<Z` | `5d6<3` | Roll Y-sided die X times and count a 1 for each roll less than Z |
-| `XdYr<Q` and `XdYr>Q` | `10d6r<2` | Roll a Y-sided die X times, rerolling results less than or equal (or greater than or equal) to Q |
-| `XdYro<Q` and `XdYro>Q` | `10d6ro<2` | Roll a Y-sided die X times, rerolling results less than or equal (or greater than or equal) to Q one time, keeping the reroll result |
-| `XdY!` and `XdY!>Q` and `XdY!<Q` | `8d6!` | Roll a Y-sided die X times, rerolling max results and adding them to the total for the die (or rerolling results >= or <= Q and adding) — exploding dice |
-| `XdYkhZr<Q` and `XdYkhZr>Q` | `4d6kh3r<1` | Roll a Y-sided die X times, rerolling results less than or equal to (or greater than or equal to) Q, and keep the highest Z results |
-| `XdY!h` and `XdY!l` | `4d6!h` | Roll 1dY X times. If the max number on the die is rolled, roll it again and add to that die's total. Return only the highest (h) or lowest (l) die roll (Deadlands skill checks) |
-| `XdF` | `4dF` | Fudge dice support. Roll a Fudge die X times, with possible values of `+`, `-`, or blank. Roll hover text and `.Text` display the values appropriately |
-| `XdYW`, `XdYWS`, `XdYWH`, `XdYWSH` | `4d6W` | Wild dice support (as seen in games like the d6 System). X‑1 dice of Y sides are rolled normally. 1 die of Y sides is rolled as an exploding die. The `S` modifier makes the Wild die eliminate itself from the total if its first roll is a 1. The `H` modifier makes a first roll of 1 on the Wild die remove the highest die among the non‑wild dice. None, one, or both can be specified |
-| `XuY` | `3u8` | Roll a Y-sided die X times, but only generate unique values. If X is greater than Y, only Y dice will be rolled |
-| `XmY` | `3m8` | Roll a Y-sided die X times, but always use the highest number on the die. E.g. `3m8` will always roll 24 |
-
-> **Note (carried over from the original wiki text, not independently re-verified against this source dump):** `Y` cannot equal `0`; rolling `Xd0` reportedly produced a `NaN` result as of v1.7.7.
-
-**Additional modifiers confirmed directly from the format regex in `handleDiceFormats`, not present in the original wiki table:**
-
-| Format Pattern | Description |
-|---|---|
-| `XdYe` | "Emphasis" roll — keeps only the die result closest to the middle of the die's range, dropping the rest |
-| `XdY#` | Trailing `#` suppresses this term's crit/fumble highlighting and excludes it from `.Base` tracking (`dontHilight`/`dontBase`) |
-| `XdYf<Q` | Failure counting — subtracts 1 from the total for each die at or below Q, alongside `>Z` success counting, and marks the roll as a failure highlight |
-
-**Potential issues under review** — the following points were noticed while cross-referencing the wiki text against the source's `handleDiceFormats` function, and are flagged here for the team to confirm intended behavior before this documentation is finalized:
-
-- **`XdY<Z` vs `XdY>Z`:** the outer format regex captures the threshold digits but not the `<`/`>` character itself (`successThreshold = Number(matches[x].substring(1))`), and the success test later in the function is unconditionally `rollSet[x] > successThreshold`. As written, `<Z` does not appear to invert the comparison the way the wiki text describes — both forms currently seem to count successes as "greater than Z." Under review.
-- **`XdYf<Q` / `XdYf>Q`:** the inner handler code checks for both `f<Q` and `f>Q`, but the top-level format-recognition regex only includes `(f\<\d+)?` — no `f>` variant — so `f>Q` may not actually reach the failure-counting logic. Under review.
-- **`XdY!h` / `XdY!l`:** in the source, both branches of the `!h`/`!l` handler set `keeptype = "h"` (keep highest); only the explosion trigger value differs (`sides` for `!h`, `1` for `!l`). `!l` may not currently return the lowest die as the wiki text describes. Under review.
-
----
-
-## Using Dice Rolls in Equations
-
-The following operators are supported between dice/number terms in a roll equation:
-
-| Operator | Operation |
-|---|---|
-| `+` | Addition |
-| `-` | Subtraction |
-| `*` | Multiplication |
-| `/` | Division |
-| `\` | Integer Division (rounds down by default) |
-| `%` | Modulo (remainder of division) |
-
-The `\` integer-division operator respects the `roundup` [card setting](#card-settings-reference):
-when `roundup` is `0` (the default) results are floored (rounded down); when `roundup` is `1`,
-results are ceiled (rounded up) instead.
-
-**Additional post-roll math functions confirmed from source, not in the original wiki text:** after
-the dice/number terms are totaled, a single trailing `{function}` term can transform the running
-total:
-
-| Function | Effect |
-|---|---|
-| `{abs}` | Absolute value |
-| `{sqrt}` / `{squareroot}` | Square root |
-| `{ceil}` | Round up |
-| `{floor}` | Round down |
-| `{round}` | Round to nearest integer |
-| `{round:N}` | Round to N decimal places (max 6) |
-| `{neg}` / `{negate}` | Negate the value |
-| `{sin}`, `{cos}`, `{tan}`, `{asin}`, `{acos}`, `{atan}` | Trigonometric functions |
-| `{square}` | Square the value |
-| `{cube}` / `{cubed}` | Cube the value |
-| `{cbrt}` / `{cuberoot}` | Cube root |
-| `{pad:N}` | Zero-pad the displayed total to N digits (sets `.PaddingDigits`) |
-| `{min:N}` | Clamp the total to a minimum of N |
-| `{max:N}` | Clamp the total to a maximum of N |
-| `{clamp:N:M}` | Clamp the total between N and M |
-
----
-
-## Object Modification
-
-Object modification commands use the `--!` prefix family, targeting characters (`--!a`, `--!c`), tokens (`--!t`), handouts (`--!h`/`--!oh`), and more. General conventions:
-
-- Values containing a `:` should be double-quoted.
-- Values containing a literal `|` should be escaped as `\|` (double-backslash-pipe, i.e. `\\|` in raw text) — supported in `--!a`, `--!t`, and `--c` statements since v2.7.27.
-- Setting an attribute that doesn't exist and prefixing the name with `!` will auto-create it (as of v2.7.27a, this also works via the sheetworker path without requiring the `!` prefix in repeating-section value-setting contexts — see v2.6.6b).
-
-### Attributes — `--!a`
-
-```
---!a:CharacterID|AttributeName:NewValue
-```
-Sets a character-sheet attribute. Prefix the attribute name with `!` to create it if missing, e.g. `--!a:CharacterID|!AttributeName:NewValue`.
-
-### Token/Graphic properties — `--!t`
-
-```
---!t:TokenID|PropertyName:Value|PropertyName2:Value2
-```
-Property names can optionally be prefixed with `t-`/`T-` and will be mapped correctly either way (v2.7.31+). Supports `bar1`–`bar4` and their linked properties (`bar#_value`, `bar#_max`, `bar#_link`). Setting bar values respects the optional `limitmaxbarvalues` setting, which — if enabled — caps a bar's value at its max when set via `--!t`.
-
-If HealthColors (a separate API script) is installed, `--!t` bar changes will trigger its update.
-
-### Beacon/computed fields — `--!c`
-
-```
---!c:CharacterID|c-hp:10
-```
-Sets a Beacon-sheet ("computed") field, prefixing the field name with `c-` or `b-`. Supports `+=`/`-=` relative adjustment the same as non-Beacon values. Requires the Experimental sandbox. Some Beacon fields are read-only; attempting to set one logs a console message rather than failing silently.
-
-### Handouts — `--!oh` (create) / `--!h` (modify)
-
-```
---!oh:NewHandoutID|name:"My Handout"|notes:"This is a handout note"
---!h:[&NewHandoutID]|gmnotes:"Appended after creation"
-```
-Multiple properties are `|`-separated as `PropertyName:Value`; quote values containing spaces. As of v3.0.19b, handout creation/modification processes inline formatting (bold/italic/etc.) in the `notes` property.
-
-### Deletion — `--!x`
-
-```
---!x:TokenID|Optional reason for deletion
-```
-Deletes a graphic object (token). At present, **only graphic objects** can be deleted via `--!x`. A log message records what was deleted and by whom.
-
-### Z-order — `--z`
-
-```
---z:objecttype:objectid|operation
-```
-Supports `tofront` and `toback` for graphics.
-
-### Creating abilities — `--!ob`
-
-**Resolved from source.** Confirmed syntax:
-
-```
---!ob:ReturnVariable:CharacterID:AbilityName:IsTokenAction|ActionText
-```
-
-- `IsTokenAction` — pass `y` to make it a token action button; anything else is treated as false.
-- `ActionText` (the line's content, after `|`) becomes the ability's macro text.
-- The new ability's object ID is written into the string variable named by `ReturnVariable`.
-- On failure (e.g. character not found, or fewer than 3 colon-separated parts before the `|`), the return variable is set to the literal string `OBJECT_CREATION_ERROR` — this same sentinel value is used by every other `--!o*` object-creation command, so it's worth checking for generically after any creation call.
+| `t` | A **target** token. `Prompt` is the label in Roll20's target picker. | The token ID |
+| `q` | A **roll query**. `Prompt` is the query text without `?{` and `}`, so options work (`Pick one\|A\|B\|C`). | The answer |
 
 ```
 !script {{
---&id|@{selected|character_id}
---!ob:NewAbilityID:[&id]:Fireball:y|!script {{ --+|Casting Fireball! }}
---+Created|[&NewAbilityID]
+  --=Roll|1d4
+  --?[$Roll.Raw] -eq 4|>Encounter
+  --+|All is quiet.
+  --X|
+
+  --:Encounter|
+  --iA random encounter! More information is needed.;Click to continue|q;Count;How many bugbears?|1|2|3|4||t;Spotter;Who spots them?
+  --+Encounter!|[&Count] bugbears attack! [*[&Spotter]:t-name] saw them coming.
+  --<|
 }}
 ```
 
-### Creating characters — `--!oc`
+While waiting, the current pass sends no card. All variables, output lines, and the call stack are kept and the script continues where it left off. The answer is entered by whoever clicks the button.
+
+The button is always whispered to the player who ran the script, using Roll20's `/w` with the player's display name. Roll20 matches whisper names only up to the first space, so players whose names share a first word (for example "Fred the Mighty" and "Fred Lionheart") may receive each other's prompts.
+
+### Buttons
+
+`[button]`, `[sheetbutton]`, and `[rbutton]` create clickable chat buttons. See [Buttons](#buttons) for the syntax and styling.
+
+### Reentrant scripts
+
+A reentrant script can be **re-entered at a label** by clicking an `[rbutton]`, with all of its variables intact. This is how you build menus and multi-step interactions.
+
+1. Give the script a name with `--#reentrant|Name`. The name works like a file name for the saved state. Make it unique per user or character if several people may run it at once, for example `--#reentrant|Shop-[&SendingPlayerID]` or `--#reentrant|Shop @{selected|character_id}`. Also make it unique **per script**: if two different scripts use the same name (for example, both use only the character ID), they overwrite each other's state. Only the one started most recently can then be resumed, and clicking an old button from the other script jumps into the wrong script. A script-specific prefix such as `PlayerMenu_@{selected|token_id}` avoids this.
+2. Output `[rbutton]Caption::Label;Value[/rbutton]` buttons.
+3. End each pass with `--X|`. This saves the script's state (variables, arrays, hash tables, settings, pointers, repeating-section position) under the reentrant name.
+4. When a button is clicked, the script runs again starting at `--:Label|`, with `Value` in `[&reentryval]` (case sensitive). Output from earlier passes is cleared, so each pass produces a new card. The `SendingPlayer...` variables describe whoever clicked.
 
 ```
---!oc:ReturnVariable|CharacterName;...
+!script {{
+  --#reentrant|MagicShop-[&SendingPlayerID]
+  --#title|Bubbling Brews
+  --#whisper|self
+  --~|array;define;Potions;Healing;Invisibility;Levitation
+  --~|array;define;Prices;50gp;100gp;130gp
+
+  --:MAIN_MENU|
+  --+|"Welcome! How may I help you?"
+  --+|[rbutton]Buy Potion::BUY[/rbutton] [rbutton]Leave::LEAVE[/rbutton]
+  --X|
+
+  --:BUY|
+  --%i|0;[@Potions(maxindex)]
+    --+|[rbutton][@Potions([&i])] ([@Prices([&i])])::BOUGHT;[&i][/rbutton]
+  --%|
+  --+|[rbutton]Never mind::MAIN_MENU[/rbutton]
+  --X|
+
+  --:BOUGHT|
+  --+|The shopkeeper hands you a potion of [@Potions([&reentryval])].
+  --^MAIN_MENU|
+
+  --:LEAVE|
+  --+|You leave the shop.
+  --X|
+}}
 ```
-Creates a new character object; the new character's ID is written to `ReturnVariable`.
+
+Saved reentrant and information-request state stays in memory until the sandbox restarts or you run `!sc-purgestachedscripts` (spelled exactly that way).
 
 ---
 
-## Object Creation & Deletion
+## Object Modification & Creation (`--!`)
 
-### Tokens/graphics — `--!ot`
+`--!` statements change Roll20 objects directly. Changes take effect immediately, so you can read the new values back in the following lines.
 
 ```
---!ot:ReturnVariable|Property1=Value1|Property2=Value2;...
+--!type:id|property:value|property:value|...
 ```
-- Quote any value that contains (or could contain) a colon.
-- Numeric properties are validated; an invalid value defaults to 0 (e.g., `left=HELLO` → `left=0`).
-- Boolean properties accept `true`, `yes`, `on`, or `1` (anything else evaluates false).
-- Defaults if unspecified: `subtype=token`, `layer=objects`, `pageid=<current player ribbon page>`, `left=200`, `top=200`, `width=70`, `height=70`.
-- Each `sides` image (for multi-sided tokens) is validated for Roll20 URL correctness (must end in a valid `?...` query string). Attempting to set `imgsrc` to a Marketplace-hosted image logs a warning, since the API cannot use Marketplace images this way.
 
-Example — duplicate a token, offset one grid square to the right:
+| Statement | Acts on |
+|---|---|
+| `--!t:TokenID` | Token (graphic) properties |
+| `--!a:CharacterOrTokenID` | Character sheet attributes |
+| `--!c:CharacterID` | Character object properties (or Beacon sheet values) |
+| `--!h:HandoutID` | Handout properties |
+| `--!objecttype:ID` | Any Roll20 object (`graphic`, `page`, `player`, `campaign`, `door`, `tableitem`, and so on) |
+| `--!x:TokenID` | Delete a token |
+| `--!ot`, `--!oc`, `--!oh`, `--!ob`, `--!o#`, `--!oe`, `--!or` | Create objects (see [Creating objects](#creating-objects)) |
+
+General rules:
+
+- In `--!t`, `--!a`, `--!c` and `--!x`, the ID can be **`S`** or **`T`** to mean the [source/target](#card-settings-reference---) token (for `--!t` and `--!x`) or character (for `--!a` and `--!c`).
+- `property:value` pairs are separated by `|`. Write a literal `|` in a value as `\\|`, or protect the value with a [`${ ... $}` block](#literal-text-blocks). In `--!ot`, `--!oh`, and `--!h`, you can also wrap a value in double quotes; the quotes are removed.
+- In `--!t`, `--!a`, and `--!c`, a value of `+=N` or `-=N` adds to or subtracts from the current value (no bounds checking). If either value is not a number, the text is appended instead.
+- In `--!t`, boolean properties accept `true`/`on`/`1` and `false`/`off`/`0`, and `toggle` or `flip` flips the current setting.
+- `imgsrc` values are cleaned up automatically (converted to the `thumb` size Roll20 requires). Images must be in your own Roll20 library. Marketplace images cannot be set by the API, and trying logs a warning.
+- Changes made by the API do **not** fire Roll20 events, so they will not trigger your [triggers](#triggers) or most other Mods. See [For Mod Developers](#for-mod-developers) for the observer mechanism.
+
+### Tokens: `--!t`
+
+```
+--!t:@{selected|token_id}|bar1_value:5|bar1_max:10
+--!t:[&TID]|bar3_value:+=1|showname:toggle|statusmarkers:blue,red
+--!t:S|t-left:+=70
+```
+
+- Any token property can be set. A `t-` prefix on the property name is accepted and ignored.
+- **`barN_value`**: with `--#limitmaxbarvalues|1` the value is capped at `barN_max`. If a Beacon sheet links the bar to a computed value, the character sheet value is written instead.
+- **`barN_link:attributename`** links a bar to the represented character's attribute **by name**. ScriptCards looks up the attribute ID for you.
+- **`currentside:N`** switches a multi-sided token to side N (0-based) and updates its image.
+- **`night_vision_effect:Dimming`** is converted to `Dimming_0`. Use `Dimming_0.25` for 25%.
+- If the HealthColors Mod is installed, it is notified of the change. Dynamic lighting on the token's page is refreshed.
+
+### Character attributes: `--!a`
+
+```
+--!a:@{selected|character_id}|hp:+=5|hp^:30|!custom_counter:1
+```
+
+The ID can be a character ID or a token ID (its represented character is used). For each `name:value`:
+
+| Prefix/suffix | Meaning |
+|---|---|
+| `name:value` | Set the current value of an existing attribute (name matching is case-insensitive). Nothing happens if it doesn't exist. |
+| `!name:value` | Create the attribute if it doesn't exist. |
+| `name^:value` | Set the **max** value instead of current. |
+| `$name:value` | Set the value directly, **without** triggering the sheet's sheet workers. (By default, values are set with sheet workers so that dependent fields recalculate.) |
+| `repeating_...` names | Created automatically if missing. |
+
+`bio`, `notes`, and `gmnotes` cannot be set with `--!a` (use `--!c`).
+
+To change a field in a repeating row, use the full attribute name, most easily obtained with `[*R>field]`:
+
+```
+--Rfind|[&CharID];Rations;repeating_inventory;itemname
+--!a:[&CharID]|[*R>itemcount]:-=1
+```
+
+### Character objects: `--!c`
+
+On standard sheets, `--!c` sets properties of the Roll20 **character object**: `name`, `avatar`, `bio`, `gmnotes`, `archived`, `inplayerjournals`, `controlledby`, and so on. `+=`/`-=` are supported. A special property sets the default token from a token on the map:
+
+```
+--!c:@{Macro_Mule|character_id}|defaulttoken:@{selected|token_id}
+```
+
+`bio` and `gmnotes` writes take effect, but Roll20 updates them asynchronously.
+
+With `--#beaconsheet|1`, `--!c` instead writes **Beacon sheet values**: direct aliases, structured paths, and typed-collection fields. See [Beacon Sheet Support](#beacon-sheet-support-dd-2024-and-other-new-sheets).
+
+### Handouts: `--!h`
+
+```
+--!h:[&HandoutID]|notes:"[b]Updated[/b] notes"|inplayerjournals:all
+```
+
+Sets handout properties. `notes` and `gmnotes` values are inline-formatted.
+
+### Any object: `--!objecttype:id`
+
+```
+--!graphic:@{selected|token_id}|bar1_value:256
+--!page:[*C:playerpageid]|showgrid:false
+--!tableitem:[&EntryID]|avatar:https://s3.amazonaws.com/files.d20.io/images/.../max.png
+--!player:[&SendingPlayerID]|speakingas:character^[&CharID]
+```
+
+Works with any Roll20 object type (`campaign`, `player`, `page`, `path`, `text`, `graphic`, `character`, `attribute`, `ability`, `handout`, `macro`, `rollabletable`, `tableitem`, `deck`, `card`, `hand`, `jukeboxtrack`, `custfx`, `door`, `pin` (map pins), and so on). Booleans accept `true`/`false`. In `speakingas`, write `^` where Roll20 expects `|`. `+=`/`-=` are **not** supported here.
+
+### Deleting tokens
+
+```
+--!x:TokenID|Optional reason
+--~|object;token;delete;TokenID1;TokenID2;...
+```
+
+Both delete graphic objects only, and log who ran the script and what was deleted. `--!x` accepts `S`/`T`. The function form accepts several IDs (`token` or `graphic`, and `delete` or `remove`).
+
+### Z-order: `--z`
+
+```
+--z:graphic:TokenID|tofront
+--z:token:TokenID|toback
+```
+
+### Creating objects
+
+Every creation statement stores the new object's ID in a string variable. If creation fails, most store the text `OBJECT_CREATION_ERROR`.
+
+**Token:** `--!ot:ReturnVar|property:value|property:value...`
 
 ```
 !script {{
---&sourceTID|@{selected|token_id}
---#sourcetoken|[&sourceTID]
---!ot:NewTID|name:"[*S:t-name] Copy"|left:[=[*S:t-left]+70]|top:[*S:t-top]|width:[*S:t-width]|height:[*S:t-height]|imgsrc:"[*S:t-imgsrc]"|tooltip:"[*S:t-tooltip]"|bar1_value:"[*S:t-bar1_value]"|bar1_max:"[*S:t-bar1_max]"|bar2_value:"[*S:t-bar2_value]"|bar2_max:"[*S:t-bar2_max]"|bar3_value:"[*S:t-bar3_value]"|bar3_max:"[*S:t-bar3_max]"|represents:[*S:t-represents]|controlledby:[*S:t-controlledby]|showname:1|statusmarkers:[*S:t-statusmarkers]
---+TID|[&NewTID]
+  --#sourcetoken|@{selected|token_id}
+  --!ot:NewTID|name:"[*S:t-name] Copy"|left:[=[*S:t-left] + 70]|top:[*S:t-top]|width:[*S:t-width]|height:[*S:t-height]|imgsrc:"[*S:t-imgsrc]"|represents:[*S:t-represents]|showname:1
+  --+New token|[&NewTID]
 }}
 ```
 
-### Deletion — `--~|object;token;delete`
+Defaults: `subtype=token`, `layer=objects`, `pageid=` the player-ribbon page, `left=200`, `top=200`, `width=70`, `height=70`. Numeric properties that aren't numbers become 0. Boolean properties accept `true`, `yes`, `on`, or `1`. Quote values that contain a colon (such as URLs). Multi-sided tokens: `sides` URLs are cleaned like `imgsrc`.
 
-```
---~|object;token;delete;tokenid1;tokenid2;...
-```
-Logs an entry noting the deleting player and token ID(s). (Note this predates and functions alongside the newer, single-object `--!x` command above.)
+**Character:** `--!oc:ReturnVar|CharacterName`
 
-### Rollable tables and entries
+**Handout:** `--!oh:ReturnVar|name:"My Handout"|notes:"[b]Hello[/b]"|inplayerjournals:all`. `notes`/`gmnotes` are inline-formatted.
 
-```
---!o#:ReturnTableID|TableName;ShowToPlayers
---!oe:ReturnEntryID|TableID;EntryText;Weight;AvatarURL
-```
-- `ShowToPlayers` defaults to no; accepts `true`/`yes`/`1`.
-- `Weight` defaults to 1. An avatar image **requires** a weight to be specified.
+**Ability:** `--!ob:ReturnVar:CharacterID:AbilityName:TokenAction|ability macro text`. `TokenAction` is optional: `y` makes it a token action, anything else (or omitting it) does not. To put text in the macro that Roll20 would otherwise process when the script runs (`%{`, `@{`, `#`), build it from [string pieces](#building-strings-that-roll20-would-otherwise-interpret):
 
 ```
 !script {{
---!o#:tableid|MySCTable
---!oe:entryid|[&tableid];Entry 1
---!oe:entryid|[&tableid];Entry 2
---!oe:entryid|[&tableid];Entry 3;2
---!oe:entryid|[&tableid];Entry 4;6
---!oe:entryid|[&tableid];Entry 5;10
+  --&perc|%
+  --&obrac|{
+  --&cbrac|}
+  --!ob:AbilID:@{selected|character_id}:CastBolt:y|[&perc][&obrac]Spell_Mule|Lightning-Bolt[&cbrac]
 }}
 ```
+
+**Rollable table:** `--!o#:ReturnVar|TableName;ShowToPlayers`. `ShowToPlayers` is `true`/`yes`/`1`, and the default is hidden.
+
+**Table entry:** `--!oe:ReturnVar|TableID;EntryText;Weight;ImageURL`. `Weight` defaults to 1. To give an image, you must also give the weight.
+
+```
+!script {{
+  --!o#:tableid|MySCTable
+  --!oe:entryid|[&tableid];Entry 1
+  --!oe:entryid|[&tableid];Entry 2;5
+}}
+```
+
+**Repeating row:** `--!or:CharacterID:SectionName|field:current:max|field:current|...`. Leave `repeating_` off the section name; it is added for you. `max` is optional. Write `:` inside a value as `%3A`. The new row ID is stored in `[&SC_LAST_CREATED_ROWID]`. ScriptCards does not check that the section exists on the sheet.
+
+```
+--!or:@{selected|character_id}:proficiencies|prof_type:LANGUAGE|name:Abyssal
+--!or:@{selected|character_id}:npcaction|name:Mega Bite|attack_flag:on|attack_tohit:8|attack_damage:1d4 + 3|attack_damagetype:piercing
+```
+
+(With `--#beaconsheet|1`, `--!or` creates the row through the Beacon adapter. See [Beacon](#beacon-sheet-support-dd-2024-and-other-new-sheets).)
 
 ---
 
 ## Repeating Sections
 
-### Direct reference — `--R`
+Repeating sections (attacks, inventory, spells, NPC actions, and so on) are lists of rows on a character sheet. ScriptCards loads **one row at a time** into memory with `--R` statements, and you read its fields with `[*R:field]`.
+
+### Loading a row: `--R`
+
+| Statement | Loads |
+|---|---|
+| `--Rfirst\|CharID;section` | The first row of `section` (for example `repeating_attack`). |
+| `--Rnext\|` | The next row of the section loaded with `first`/`byindex`/`bysectionid`. |
+| `--Rbyindex\|CharID;section;N` | Row N (0-based, like Roll20's `$0`). |
+| `--Rbysectionid\|CharID;section;RowID` | The row with that row ID. Add `;1` (or `;i`) for a case-insensitive ID match. |
+| `--Rfind\|CharID;Text;section;field` | The first row whose `field` equals `Text` exactly. |
+| `--Rsearch\|CharID;Pattern;section;field` | The first row whose `field` matches `Pattern` as a case-insensitive regular expression (escape special characters such as `+` with `\`). |
+| `--Rdump\|` | Logs every field of the current row to the API console. |
+
+Row order follows the sheet's display order. If no row is found, or `next` moves past the last row, row references return the text **`NoRepeatingAttributeLoaded`**.
+
+### Reading row data: `[*R...]`
+
+| Reference | Returns |
+|---|---|
+| `[*R:field]` | Value of `field` in the current row. |
+| `[*R:field^]` | Max value of `field`. |
+| `[*R>field]` | The **full attribute name** (for example `repeating_attack_-Mxyz_atkname`), for use with `--!a` or other Mods. |
+| `[*R:$fieldlist$]` | All field names in the current row, `\|`-separated. |
+| `[*R:CharID:section:N:field]` | `field` in row N. This also changes the current row (see the note below). |
+| `[*R>CharID:section:N:field]` | The full attribute name of that field. |
+| `[*R:CharID:section:rowcount]` | Number of rows in the section. |
+
+The row ID of the current row is available as `[*R:xxxActionIDxxxx]` after `find`/`search`.
+
+**Indexed references change the current row.** After `[*R:CharID:section:N:field]`, short `[*R:field]` references read from row N of that section. This is faster for reading several fields of the same row, because the full form searches the section every time:
 
 ```
---Rfirst|CharacterID;repeating_section_name
-[*R:AttributeName]
-```
-Positions an internal "cursor" at the first row of the named repeating section; `[*R:AttributeName]` then reads a field from that row.
-
-**Find a specific row by ID:**
-```
---Rbysectionid|CharacterID;repeating_section_name;RowID
-```
-Optionally append `;1` for a case-insensitive match on the row ID.
-
-**Search by field value:**
-```
---rfind|CharacterID;SearchText;repeating_section_name;field_name
---rsearch|CharacterID;SearchText;repeating_section_name;field_name
-```
-`--rfind` requires an exact-ish match; `--rsearch` does a case-insensitive partial match compiled as a regex (escape special regex characters like `+` with a backslash).
-
-### Iterating every row — `--Rnext`
-
-```
---Rnext|
+--&Name|[*R:[&CharID]:repeating_npcaction:2:name]
+--&Desc|[*R:description]          (also from row 2)
 ```
 
-Advances the cursor to the next row in whatever repeating section `--Rfirst`/`--Rbysectionid`/etc. last positioned it on. Combined with a sentinel check, this is the standard way to loop over an entire repeating section:
+> **Current behavior:** the indexed form updates the row *data* but not the remembered character, section name, or row index. After using it, don't rely on `[*R>field]` or `--Rnext` until you load a row again with `--Rfirst`, `--Rbyindex`, `--Rfind`, and so on. Use `[*R>CharID:section:N:field]` to get attribute names by index.
 
-```
---Rfirst|[&CharID];repeating_traits
---:TRAIT_LOOP|
---?"[*R:name]" -eq "NoRepeatingAttributeLoaded"|TRAIT_LOOP_DONE
---+Trait|[*R:name]
---Rnext|
---^TRAIT_LOOP|
---:TRAIT_LOOP_DONE|
-```
-
-`"NoRepeatingAttributeLoaded"` is the literal sentinel value `[*R:...]` resolves to once the cursor runs past the last row (or when a `find`/`search` positioning command matches nothing) — check for it by name, as shown above, to detect the end of the section. This exact pattern (cursor loop + sentinel check) appears repeatedly throughout the 5E Character Action Menu script for walking traits, actions, spells, and inventory sections.
-
-### Jump to a row by index — `--Rbyindex`
-
-```
---Rbyindex|CharacterID;repeating_section_name;RowIndex
-```
-
-Positions the cursor directly at a specific 0-based row index, without needing to know that row's section ID.
-
-### Debug dump — `--Rdump`
-
-```
---Rdump|
-```
-
-Logs every field of the row currently under the cursor to the API console — useful for checking what fields/values actually exist on a row while developing a script.
-
-**Explicit indexed forms** (v2.4.3+):
-```
-[*R:CharacterID:section_name:rowindex:attribute]
-[*R>CharacterID:section_name:rowindex:attribute]
-[*R:CharacterID:section_name:rowcount]
-```
-- The first form reads a value directly by numeric row index.
-- The `>` form instead returns the **full attribute name** (suitable for use as the target of a `--!a` command) rather than the value.
-- The `rowcount` form returns the number of rows in the section.
-
-Example — finding a related row in another repeating section via a shared ID field (D&D 5E sheet pattern, linking `repeating_attack` to `repeating_inventory`):
+### Walking every row
 
 ```
 !script {{
---Rfirst|@{selected|character_id};repeating_attack
---&ItemID|[*R:itemid]
---Rbysectionid|@{selected|character_id};repeating_inventory;[&ItemID]
---+Item Name|[*R:itemname]
---+Properties|[*R:itemproperties]
+  --#title|NPC Actions
+  --#sourcetoken|@{selected|token_id}
+  --Rfirst|[*S:character_id];repeating_npcaction
+  --:LOOP|
+  --?"[*R:name]" -eq "NoRepeatingAttributeLoaded"|DONE
+  --+[*R:name]|[*R:description]
+  --Rnext|
+  --^LOOP|
+  --:DONE|
 }}
 ```
 
-### Bulk hash-table conversion
+### Following a link between sections
 
 ```
---~|hashtable;fromrepeatingsection;CharacterID;repeating_section_name;key_field;HashTableName
+--Rfirst|@{selected|character_id};repeating_attack
+--&ItemID|[*R:itemid]
+--Rbysectionid|@{selected|character_id};repeating_inventory;[&ItemID]
+--+Item|[*R:itemname]
 ```
-Builds a lookup table keyed as `RowIdentifier_AttributeName` (plus a `_max` variant per key, usually empty). Unsupported field types (attributes containing `@{...}` references, inline rolls `[[`, or template references `{{`) are still represented in the table, but with placeholder values: `Unsupported (AttrRef)`, `Unsupported (InlineRoll)`, or `Unsupported (TemplateRef)`.
+
+### Other repeating-section tools
+
+- Arrays: [`array;fromrepeatingsection`](#array-functions) (one field from every row) and `array;fullrepeatingsection` (several fields per row).
+- Hash tables: [`hash;fromrepeatingsection`](#hash-table-functions) and `hash;fromrepeatingrow`.
+- Copy rows between characters: [`repeatingrow;copybyindex` / `copybyfieldmatch` / `copyfromdatagrid`](#repeating-row-functions).
+- Create rows: [`--!or`](#creating-objects).
+
+---
+
+## Built-in Functions (`--~`)
 
 ```
---~|hashtable;fromrepeatingrow;CharacterID;repeating_section_name;RowID;HashTableName
+--~ResultVariable|category;function;param1;param2;...
 ```
-Same, scoped to one specific row (includes a `_sectionid` key).
 
-### Copying rows between characters
+The **tag** names the variable that receives the result (leave it empty if the function returns nothing). The content is the category, the function, and its parameters, separated by `;` (or the current `parameterdelimiter`). Category and function names are case-insensitive. Results are string variables unless noted as **roll** variables.
+
+### Array functions
+
+Category `array`. "Count" means the number of items is returned in `ResultVariable` (if given).
+
+| Function | Parameters | Effect |
+|---|---|---|
+| `define` | `Array;item1;item2;...` | Create (or replace) an array. |
+| `add` | `Array;item1;item2;...` | Append items (creates the array if needed). |
+| `remove` | `Array;item1;item2;...` | Remove every item equal to any of the values. An array left empty is deleted. |
+| `removeat` | `Array;index` | Remove the item at an index. |
+| `replace` | `Array;old;new` | Replace every item equal to `old`. |
+| `setatindex` | `Array;index;value` | Set the item at an index (or append at `index` = length). |
+| `sort` | `Array[;desc]` | Sort alphabetically (`desc...` reverses). |
+| `numericsort` | `Array[;desc]` | Sort numerically. |
+| `indexof` | `Array;value` | Index of the first matching item, or `ArrayError`. |
+| `getlength` / `getcount` | `Array` | Number of items (`ArrayError` if missing). |
+| `stringify` | `Array[;separator]` | Join items into a string (default separator `;`). |
+| `fromstring` | `Array;delimiter;text` | Split text into an array. |
+| `fromkeys` / `fromhashtablekeys` | `Array;HashTable` | Array of a hash table's keys. |
+| `fromrollvar` | `Array;RollVar;rolled\|kept\|dropped` | The individual dice of a roll. |
+| `fromtable` | `Array;TableName` | Entry names of a rollable table. Count. |
+| `fromtable` / `fromrollabletable` | `Array;TableName;name\|text\|avatar\|image\|both` | Entry names, image URLs, or `name\|url`. |
+| `fromtableweighted` | `Array;TableName` | Entry names, each repeated by its weight. Count. |
+| `fromrepeatingsection` / `fromrepsection` | `Array;CharID;section;field` | `field` from every row. |
+| `fullrepeatingsection` / `fullrepsection` | `Array;CharID;section;field1:field2:...;separator` | Several fields from every row, joined by `separator`. |
+| `attributes` | `Array;CharID[;NameStartsWith]` | Attribute object IDs on a character. |
+| `abilities` | `Array;CharID[;NameStartsWith]` | Ability object IDs on a character. |
+| `properties` | `Array;ObjectID[;StartsWith]` | *(Experimental.)* Top-level key names of an object (type detected automatically). Also logs the object's attributes to the console. |
+| `objects:type` | `Array[;NameStartsWith[;CharID]]` | IDs of all objects of a Roll20 type, for example `array;objects:handout;Notes;Lore`. Matches against `name` (players: display name; jukebox tracks: title; text objects: text). |
+| `pagetokens` | `Array;TokenOrPageID[;filter;filter...]` | Graphics on a page (or on the given token's page). Count. See filters below. |
+| `pagedoors` | `Array;TokenOrPageID` | Doors on a page. Count. |
+| `selectedtokens` | `Array` | IDs of the selected tokens. Count. |
+| `statusmarkers` | `Array;TokenID` | Active status markers on a token. |
+| `fromplayerlist` | `Array` | Player IDs of all non-GM players. |
+| `fromgmplayerlist` | `Array` | Player IDs of all GMs. |
+| `fromcontrolledcharacters` | `Array;PlayerID` | IDs of characters that player controls. |
+
+**Index-based access** (older style): each array also has a current position, used by `getfirst`, `getnext`, `getprevious`, `getlast`, `getcurrent` (each returns an item, or `ArrayError` past either end), `getindex`, and `setindex;Array;N`. `[@Array(N)]` references and `foreach` loops are usually simpler.
+
+**`pagetokens` filters.** Filters are applied one after another and can only remove tokens:
+
+| Filter | Keeps |
+|---|---|
+| `char` / `chars` | Tokens that represent a character |
+| `graphic` / `graphics` | Tokens that do **not** represent a character |
+| `npc` / `npcs` | Tokens whose character has no controlling player |
+| `pc` / `pcs` | Tokens whose character has a controlling player |
+| `attr:Name=Value` / `attr:Name~=Text` | Character attribute equals / contains (case-insensitive) |
+| `prop:Name=Value` / `prop:Name~=Text` | Character object property equals / contains |
+| `tprop:Name=Value` / `tprop:Name~=Text` | Token property equals / contains |
 
 ```
---~|repeatingrow;copybyindex;SourceCharacterID;DestinationCharacterID;repeating_section_name;rowindex
---~|repeatingrow;copybyfieldmatch;SourceCharacterID;DestinationCharacterID;repeating_section_name;field_name;field_value
+--~Count|array;pagetokens;Tokens;@{selected|token_id};npc;attr:npc_type~=undead
+--~|array;pagetokens;Tokens;@{selected|token_id};tprop:name~=goblin
 ```
-Both accept an optional trailing parameter specifying a **different** target repeating section name on the destination character (rather than mirroring the source section name) — e.g., copying a 1st-level spell into a 2nd-level spell section:
+
+### Hash table functions
+
+Category `hash` or `hashtable`.
+
+| Function | Parameters | Effect |
+|---|---|---|
+| `set` | `Table;Key1==Value1;Key2==Value2;...` | Set several keys at once. |
+| `clear` | `Table` | Remove every key. |
+| `fromobject` | `Table;objecttype;ObjectID` | One key per property of the object. |
+| `fromjson` | `Table;JSONtext` | Flatten a JSON object into keys (nested keys joined with `_`, array items numbered). The JSON cannot contain the parameter delimiter. |
+| `fromrepeatingsection` | `CharID;section;keyfield;Table` | Every row, with keys `<keyfield value>_<field>` plus `<keyfield value>_sectionid`. `keyfield` must be lowercase. |
+| `fromrepeatingrow` | `CharID;section;RowID;Table` | One row, with keys named after its fields. |
+| `getjukeboxtracks` | `Table` | `TrackName` → track ID, plus `TrackName-playing`, `TrackName-loop`, `TrackName-volume`. |
+| `getplayerspecificpages` | `Table` | Player ID → page ID for players split off the ribbon. |
+| `setplayerspecificpages` | `Table` | Write that table back to the campaign. Leave the table name empty to return everyone to the ribbon. |
+
+In the repeating-section conversions, values that contain `@{`, `[[`, or `{{` are stored as `Unsupported (AttrRef)`, `Unsupported (InlineRoll)`, or `Unsupported (TemplateRef)`.
+
+### String functions
+
+Category `string` (also `strings` or `stringfuncs`). These store their result in a variable. The [inline string modifiers](#string-modifiers-name) are often more convenient.
+
+| Function | Parameters | Result |
+|---|---|---|
+| `length` / `strlength` | `text` | **Roll** variable: number of characters. |
+| `tolowercase` / `touppercase` / `totitlecase` | `text` | Converted text. |
+| `trim` | `text` | Leading/trailing spaces removed. |
+| `onlynumbers` | `text` | Digits only (keeping a leading `-`). |
+| `nonumbers` | `text` | Digits removed. |
+| `striphtml` | `text` | HTML tags removed. |
+| `linefeedstobr` / `linefeedstobrs` / `striplinefeeds` | `text` | Line breaks replaced with `<br>`. |
+| `brtolinefeed(s)` / `brstolinefeed(s)` | `text` | `<br>` tags replaced with line breaks. |
+| `before` / `after` | `search;text` | Text before/after the first `search` (whole text if not found). |
+| `left` / `right` | `count;text` | First/last `count` characters. |
+| `stripchars` | `characters;text` | Every listed character removed. |
+| `substring` | `start;length;text` | `length` characters from 1-based `start`. |
+| `replace` / `replaceall` | `search;replacement;text` | First/every occurrence replaced (`replaceall` does nothing if `replacement` contains `search`). |
+| `split` | `delimiter;text` | Pieces in string variables `Result1`, `Result2`, ..., and the count in **roll** variable `ResultCount`. |
+| `replaceencoding` | `text` | `%xx` URL encodings (brackets, braces, quotes, `%`, `&`, `+`, `-`, `/`, `=`, `<`, `>`, and others) decoded. |
+| `bytes` | `VariableName` | Logs the character codes of a string variable to the console (debugging). |
+
+### Math functions
+
+Category `math` (also `round` or `range`). These return **roll** variables except `angle`.
+
+| Function | Parameters | Result |
+|---|---|---|
+| `min` / `max` | `exprA;exprB` | The smaller/larger of two roll expressions. |
+| `clamp` | `value;low;high` | `value` limited to the range. |
+| `abs` | `number` | Absolute value. |
+| `sqrt` / `squareroot` | `number` | Square root. |
+| `floor` / `down` | `number` | Rounded down. |
+| `ceil` / `up` | `number` | Rounded up. |
+| `round` / `closest` | `number` | Rounded to nearest. |
+| `angle` | `TokenID1;TokenID2` | String variable: angle in degrees from token 1 to token 2. |
+
+### Distance functions
+
+No category. These return **roll** variables, measured between token centers.
+
+| Function | Result |
+|---|---|
+| `distance` / `chebyshevdistance` | Grid units, diagonals count as 1 (D&D 5E style). |
+| `euclideandistance` | Straight-line distance in grid units. |
+| `manhattandistance` / `taxicabdistance` | Horizontal + vertical grid units. |
+| `euclideanpixel` | Straight-line distance in pixels. |
+| `euclideanlong` | Straight-line distance, converted to grid units after measuring (more accurate over long distances). |
+
+```
+--~Range|distance;@{selected|token_id};@{target|token_id}
+--+Range|[$Range.Raw] squares
+```
+
+### Turn order functions
+
+Category `turnorder`.
+
+| Function | Parameters | Effect |
+|---|---|---|
+| `clear` | — | Empty the turn tracker. |
+| `next` / `advance` | — | Move the first entry to the end. |
+| `previous` / `rewind` | — | Move the last entry to the front. |
+| `sort` | `[a\|u]` | Sort descending (`a...`/`u...` for ascending). |
+| `getcurrentactor` | — | Token ID of the first entry. |
+| `findtoken` | `TokenID` | That token's initiative value. |
+| `addtoken` | `TokenID;value[;custom;formula]` | Add a token. |
+| `replacetoken` | `TokenID;value[;custom;formula]` | Update the token's entry, or add it. |
+| `removetoken` | `TokenID` | Remove the token's entries. |
+| `addcustom` | `Label;value[;formula;placement]` | Add a custom entry. `placement` is `top`, `bottom`, `before:TokenID`/`above:...`, or `after:TokenID`/`below:...`. |
+| `removecustom` | `Label` | Remove custom entries with that label. |
+
+```
+--~|turnorder;addcustom;Lair Action;20;;top
+--~Actor|turnorder;getcurrentactor
+```
+
+### System functions
+
+Category `system`.
+
+| Function | Parameters | Effect |
+|---|---|---|
+| `date` | `getdatetime\|getdate\|gettime\|getraw\|gettimestamp` | Current date/time in the `timezone` setting (`getraw`/`gettimestamp` = milliseconds since 1970). |
+| `playerisgm` | `PlayerID` | `1` or `0`. |
+| `readsetting` | `settingname` | Value of a card setting (`UnknownSetting` if not found). |
+| `findability` | `CharacterName;AbilityName` | Ability object ID, or `AbilityNotFound`. |
+| `runaction` / `runability` | `CharID;AbilityName;p1;p2;...` | Send an ability's macro text to chat, replacing `[REPL1]`, `[REPL2]`, ... with the parameters and `-_-_` with `--`. |
+| `dumpvariables` | `rolls\|string\|array\|hash` | Log all variables of that kind to the console. |
+| `dropoutputlines` | `direct\|gmonly\|all\|both` | Discard the output lines generated so far. |
+
+`runaction` sends the macro as the API, so it has no selected tokens or player context. Interactive pieces (targets, queries) in the called macro won't work. Pass IDs as parameters instead:
+
+```
+--~|system;runaction;@{Macro_Mule|character_id};SetMarker;@{selected|token_id};+;blue
+```
+
+### Character functions
+
+| Function | Effect |
+|---|---|
+| `character;runability;CharOrTokenID;AbilityName` | Send an ability's macro to chat as the character. Bare `@{attr}` references in the macro are pointed at that character. |
+
+### Attribute functions
+
+| Function | Effect |
+|---|---|
+| `attribute;set;CharID;AttrName;Value` | Delete any existing attributes with that name and create a new one with `Value` (no sheet workers). An empty value just deletes. With `--#beaconsheet\|1`, writes through the Beacon adapter instead. |
+
+### Repeating row functions
+
+Category `repeatingrow`. Each stores the new row ID in `[&SC_LAST_CREATED_ROWID]`.
+
+| Function | Parameters | Effect |
+|---|---|---|
+| `copybyindex` | `SourceCharID;DestCharID;section;rowindex[;destsection]` | Copy one row (by 0-based index) to another character, optionally into a different section. |
+| `copybyfieldmatch` | `SourceCharID;DestCharID;section;field;value[;destsection]` | Copy the first row whose `field` matches `value`. |
+| `copyfromdatagrid` | `CharID;section;DataGrid;row` | Create a row from a [DataGrid](#datagrids) row (`row` is a number or `Column=Value`). Each column becomes a field. Columns beginning with `__` are skipped. Not available on Beacon sheets. |
 
 ```
 --~|repeatingrow;copybyfieldmatch;@{selected|character_id};@{target|character_id};repeating_spell-1;spellname;Hunter's Mark;repeating_spell-2
 ```
 
-### Repeating section attribute discovery
+### Other functions
 
-```
---~|array;attributes;ArrayName;CharacterID;(optional name-starts-with filter)
-```
-
----
-
-## Hash Tables
-
-See [Variable Types → Hash Tables](#hash-tables-associative-arrays) above for core syntax. Additional notes:
-
-- Function group name accepts both `hash` and `hashtable`.
-- Storing an empty string as a key's value removes that key.
+| Function | Effect |
+|---|---|
+| `datagrid;fromhandout;...` | Load a [DataGrid](#datagrids). |
+| `roll;sethighlight;RollVar;style` | Set a roll's [highlight style](#roll-highlighting). |
+| `object;token;delete;ID;...` | [Delete tokens](#deleting-tokens). |
+| `getselected` (no category) | String variables `Result1`, `Result2`, ... with the selected token IDs, and `ResultCount` (string and roll). |
+| `stateitem;write;rollvariable\|stringvariable\|array` | Save the variable named in the tag to a single persistent slot for that type. |
+| `stateitem;read;rollvariable\|stringvariable\|array` | Load that slot into the variable named in the tag. |
 
 ---
 
-## DataGrids
+## Persistent Storage
 
-See [Variable Types → DataGrids](#datagrids) above.
+ScriptCards can keep data between script runs and sessions in three ways.
 
----
-
-## Pointers
-
-Pointer variables move a value directly between two object properties, bypassing normal string-variable parsing — useful when the value might contain content (like embedded ScriptCards syntax) that would otherwise get mangled by normal variable substitution.
+### Stored settings groups
 
 ```
---Pr|PointerName::ObjectID::PropertyName    (read: pointer ← object property)
---Ps|PointerName::ObjectID::PropertyName    (set: object property ← pointer)
+--ssettings|GroupName      (save every setting that differs from the default)
+--lsettings|GroupName      (apply a saved group)
 ```
 
-One more source-confirmed detail not in the changelog: you don't need to know or specify the object's type. The pointer functions try `graphic`, `text`, `path`, `card`, `character`, `handout`, `ability`, and `attribute` in turn until one matches the given ID.
+Settings groups are ideal for consistent card styling. Save a "theme" once and load it at the top of each script. Settings set after the load still override it. The statement keywords are case-insensitive. The group name is case sensitive.
+
+Settings groups (and the variable sets below) are stored in Roll20's persistent `state` object for the game, not on a character, so they do **not** travel with characters when you transmogrify them into another game. Use [typed storage](#typed-storage-on-scriptcards_storage) if you need that.
+
+**A group named `Default` is applied automatically at the start of every script.**
+
+Manage groups from chat:
+
+| Command | Effect |
+|---|---|
+| `!sc-liststoredsettings` | List groups, with Show and Delete buttons. |
+| `!sc-liststoredsettings GroupName` | List a group's settings, with Edit, Delete, and Add buttons. |
+| `!sc-deletestoredsettings GroupName` | Delete a group. |
+| `!sc-addstoredsetting Group\|setting\|value` | Add a setting to a group. |
+| `!sc-editstoredsetting Group\|setting\|value` | Change a setting in a group. |
+| `!sc-deleteindividualstoredsetting Group\|setting` | Remove a setting from a group. |
+| `!sc-purgestoredsettings` | Delete all groups. |
+
+### Stored variable sets
+
+```
+--srollvariables|SetName     --lrollvariables|SetName
+--sstringvariables|SetName   --lstringvariables|SetName
+```
+
+These save **all** roll or string variables in the script under a name, and load them back. Loaded variables overwrite same-named variables and leave others alone.
+
+### Typed storage on `ScriptCards_Storage`
+
+Create a character named exactly `ScriptCards_Storage` and restart the sandbox. You can then save and load specific variables as attributes on that character. Because the data lives on a character, you can inspect it on the sheet and transmogrify it into other games.
+
+```
+--s<type>[prefix]|Name1;Name2;...
+--l<type>[prefix]|Name1;Name2;...
+```
+
+| Type | Saves/loads | Attribute name |
+|---|---|---|
+| `$` | Roll variables | `SCR_prefix-Name` |
+| `&` | String variables | `SCS_prefix-Name` |
+| `@` | Arrays | `SCA_prefix-Name` |
+| `:` | Hash tables | `SCH_prefix-Name` |
+| `#` | Settings (`allsettings` = every non-default setting) | `SCT_prefix-Name` |
+
+- List variable **names**, not references. `--s&|Gold` is correct. `--s&|[&Gold]` would try to save a variable named after Gold's value.
+- The optional prefix keeps separate copies of the same name, for example per character: `--s&[*S:character_id]|Gold` and `--l&[*S:character_id]|Gold`. Without a prefix, the attribute is `SCS_-Gold`.
+- Saving an empty hash table deletes its stored attribute.
+- `--#storagecharid|CharID` makes both saves and loads use another character instead of `ScriptCards_Storage`. Set it before the `--s` or `--l` statement. Starting with 3.0.27, `--#storagecharacterid|CharID` also works; in earlier versions that spelling was silently ignored. (Before 3.0.26, a bug made saves ignore this setting and always write to `ScriptCards_Storage`.)
 
 ```
 !script {{
---Pr|TestPtr::@{selected|character_id}::name
---Ps|TestPtr::@{target|token_id}::tooltip
+  --h:Fruits("Mango-Cost")|2sp
+  --~|array;define;FruitNames;Apple;Mango
+  --s:|Fruits
+  --s@|FruitNames
 }}
-```
-This reads the selected character's name into pointer `TestPtr`, then writes that value into the targeted token's tooltip.
 
-A more complete example — copying an ability (including its raw action text) from one character to another, using a reentrant menu:
-
-```
 !script {{
---#reentrant|CopyAbilities-[&SendingPlayerID]
---&id|@{selected|character_id}
---&tid|@{target|character_id}
---~dummy|array;abilities;ability_list;[&id]
---%abils|foreach;ability_list
---&Name|[*O:[&abils]:ability:name]
---+|[c][rbutton][&Name]::COPY;[&abils][/rbutton][/c]
---%|
---X|
---:COPY|
---&Name|[*O:[&reentryval]:ability:name]
---&Desc|[*O:[&reentryval]:ability:description]
---&IsAction|[*O:[&reentryval]:ability:istokenaction]
---Pread|ActionPointer::[&reentryval]::action
---!ob:NewID:[&tid]:[&Name]:[&isAction]|temp
---Pset|ActionPointer::[&NewID]::action
---+|Copied action [&Name] from [*[&id]:name] to [*[&tid]:name]
---X|
+  --l:|Fruits
+  --l@|FruitNames
+  --%f|foreach;FruitNames
+    --+[&f]|[:Fruits("[&f]-Cost")]
+  --%|
 }}
 ```
+
+For a single value of each type, see also [`stateitem`](#other-functions).
 
 ---
 
-## Save / Load & Persistent Storage
+## Other Statement Types
 
-ScriptCards can persist data between script runs (and between Roll20 sessions) using a dedicated storage character.
-
-**Setup:** create a character named exactly `ScriptCards_Storage`, then **restart the sandbox** once before using it.
-
-### Typed save/load commands
+### API calls (`--@`)
 
 ```
---s$optionalprefix|VarName1;VarName2;...   (save Roll Variables)
---s&optionalprefix|VarName1;VarName2;...   (save String Variables)
---s@optionalprefix|VarName1;VarName2;...   (save Arrays)
---s:optionalprefix|VarName1;VarName2;...   (save Hash Tables)
---s#optionalprefix|SettingName1;...        (save Settings)
-
---l$optionalprefix|VarName1;VarName2;...   (load Roll Variables)
---l&optionalprefix|VarName1;VarName2;...   (load String Variables)
---l@optionalprefix|VarName1;VarName2;...   (load Arrays)
---l:optionalprefix|VarName1;VarName2;...   (load Hash Tables)
---l#optionalprefix|SettingName1;...        (load Settings)
+--@modcommand|parameters
 ```
 
-**Important:** when saving/loading, refer to the **variable name itself** — not a `[&...]`/`[$...]`-style reference, since that would be replaced with the variable's current *value* before the save command ever ran.
-
-Values are stored as attributes on the `ScriptCards_Storage` character with a type-specific prefix:
-- `SCR_` — Roll Variable
-- `SCS_` — String Variable
-- `SCA_` — Array
-- `SCH_` — Hash Table
-- `SCT_` — ScriptCards Setting
-
-The optional prefix lets you namespace multiple stored copies of the same variable name (e.g., per-character or per-script). `--s&fred|charactername` stores under attribute `SCS_fred-charactername`; omitting the prefix stores under `SCS_-charactername`.
-
-**All settings at once:**
-```
---s#Name|allsettings     (saves title, leftsub, rightsub, whisper as a set)
---l#Name|allsettings     (loads them all back)
---l#Name|title           (or load just one setting from a saved set)
-```
-
-**Storage character override for the current script:**
-```
---#storagecharid|SomeCharacterID
-```
-
-**Ten free-form user settings** (`usersetting0` through `usersetting9`) are available for arbitrary configurable storage alongside named settings sets — ScriptCards itself doesn't use these, they're purely for script authors' own use.
-
----
-
-## Triggers
-
-Triggers let a ScriptCards script (defined as an **ability** on a special character, conventionally referred to as your "Triggers mule" — commonly named `ScriptCards_Triggers`) run automatically in response to Roll20 events, rather than being invoked manually.
-
-### Supported trigger events (as documented in the changelog)
-
-- `add:character`, `change:character`
-- `add:graphic`, `change:graphic`, `destroy:graphic`
-- `add:door`, `change:door`, `destroy:door`
-- `add:pin`, `change:pin`, `destroy:pin`
-- `add:page`, `change:page`, `destroy:page`
-- `change:attribute` (and, as of v2.7.19+, **multiple** triggers can be registered for the same attribute)
-- `chat:message` (marked **EXPERIMENTAL** at introduction, v2.7.36)
-
-### Naming and variable conventions
-
-Ability names on the Triggers character follow the pattern:
-```
-change:attribute:AttributeName
-add:graphic
-chat:message:SomeTextToWatchFor
-```
-
-Each trigger type populates its own set of string variables for use inside the ability's action, generally following the pattern `&Old...`/`&New...` for change events and `&XAdded`/`&XRemoved` for add/destroy events. For example:
-
-- `change:door` → `&OldDoor[property]`, `&NewDoor[property]` (e.g. `&NewDoorisOpen`, `&OldDoor_id`)
-- `add:door` → `&DoorAdded` (the ID of the new door)
-- `destroy:door` → `&DoorRemoved[property]` for each property the object had before deletion
-- `change:page` → `&PageOld[property]`, `&PageNew[property]`
-- `add:page` → `&PageAdded` (the ID of the new page)
-- `destroy:page` → `&PageRemoved[property]` for each property the page had before deletion
-- `add:character` → `&CharAdded`
-- `change:character` → `&CharChanged` plus `&CharOld...`/`&CharNew...` per changed property
-
-**`chat:message` triggers** are special:
-- Detected only at sandbox start — adding your *first* `chat:message` trigger requires a sandbox restart to activate; once enabled, additional ones can be added without restarting. Removing all of them does **not** disable the feature until the next restart.
-- Spaces are not allowed in ability names, so use dashes; the matching code treats dashes and spaces as equivalent when checking for a match (but doesn't alter the actual message content).
-- Must be a ScriptCards script and **must** include a `--/|TRIGGER_REPLACEMENTS` comment line — this is required because the implementation inserts a hidden marker in output to prevent a `chat:message` trigger from re-triggering itself off its own output.
-- Matching is **case sensitive**.
-- Populates: `&TriggerWho` (display name of sender), `&TriggerPlayerID`, `&TriggerType` (`general`, `rollresult`, `gmrollresult`, `emote`, `whisper`, `desc`, or `api`), `&TriggerContent` (full message text).
+Sends `!modcommand parameters` to chat as the player running the script. Because `--` would end the ScriptCards statement, write `_` instead: an `_` at the start or after a space becomes `--`.
 
 ```
-Ability Name: chat:message:FAILED-1-of-3
-Action:
+--@token-mod|_ids [&TID] _set statusmarkers|blue
+--@alter|_target|@{target|token_id} _bar|3 _amount|-[$Damage]
+```
+
+> Mods called this way can't tell who the player is. Mods that check permissions (for example TokenMod's `--ids`) may need to be configured to allow players (`!token-mod --config players-can-ids|on`).
+
+**Deferring meta-script syntax.** Meta Mods such as SelectManager, Fetch, and Muler process their syntax when the ScriptCards command itself is sent. To have them process it on the generated `!modcommand` instead, insert the deferral character (`^` by default, changeable with `--#deferralcharacter`). ScriptCards removes it when making the call:
+
+| Write | Sent as | For |
+|---|---|---|
+| `{^&select ...}` | `{&select ...}` | SelectManager |
+| `@^(...)` and `*^(...)` | `@(...)` and `*(...)` | Fetch |
+| `get^.` and `set^.` | `get.` and `set.` | Muler |
+
+```
+--@token-mod|{^& select Quej Gr'stra} _on showname
+```
+
+### Echo to chat (`--e`)
+
+```
+--eSpeakerName|text to send
+```
+
+Sends text to chat as `SpeakerName` (any name, not necessarily a character), separately from the card. Chat commands work:
+
+```
+--eThe Ghost|/em hovers around @{selected|character_name}... BOO!
+```
+
+A whisper sent this way (`/w Name text`) reaches the recipient, but the sender (and the GM) won't see a copy, because Roll20 treats the message as coming from the API. Echo a second copy to `/w gm` if you need one.
+
+### Audio (`--a`)
+
+```
+--a|TrackName
+```
+
+Plays a jukebox track by its (case-sensitive) title. A missing track logs a warning.
+
+### Visual effects (`--v`)
+
+| Statement | Effect location |
+|---|---|
+| `--vtoken\|TokenID effect` | Center of a token |
+| `--vbetweentokens\|TokenID1 TokenID2 effect` | From token 1 toward token 2 (for beam-style effects) |
+| `--vpoint\|X Y effect` | Map coordinates in pixels (0 0 = top left) on the player page, or on `--#activepage` if set to a page ID |
+| `--vline\|X1 Y1 X2 Y2 effect` | Between two points |
+
+`effect` is `type-color`, all lowercase:
+
+- Types: `bomb`, `bubbling`, `burn`, `burst`, `explosion`, `glow`, `nova`, and the directional `beam`, `breath`, `missile`, `splatter` (use these with `betweentokens` or `line`).
+- Colors: `acid`, `blood`, `charm`, `death`, `fire`, `frost`, `holy`, `magic`, `slime`, `smoke`, `water`.
+
+The name of a **custom effect** from your game also works. For `token` and `point`, the effect `ping` pings the location, and adding `moveall` re-centers everyone's view on it.
+
+```
+--vtoken|@{selected|token_id} nova-water
+--vbetweentokens|@{selected|token_id} @{target|token_id} beam-acid
+--vpoint|250 250 explosion-magic
+--vtoken|@{selected|token_id} ping moveall
+```
+
+### Wait / delay (`--w`)
+
+**Delayed statement:** `--wSeconds:statement|content` runs a single statement after a delay, as a separate mini-script. References are resolved when the delay is scheduled. The mini-card is hidden, or just its title is hidden if the delayed statement is an output line (`+` or `*`).
+
+```
 !script {{
---/|TRIGGER_REPLACEMENTS
---+Player [&TriggerWho]|failed their first death save!
+  --w3:a|Spell_FireBurst
+  --w4:vtoken|@{selected|token_id} nova-fire
+  --w5:!t:@{selected|token_id}|left:250
+  --w6:+Boom|The fireball explodes!
 }}
 ```
 
-### TokenMod integration
+**Pause:** `--w|Seconds` stops the whole sandbox for up to 10 seconds. Use it sparingly: long or repeated pauses can make Roll20 think the sandbox is stuck.
 
-If a `ScriptCards_Triggers` character exists when the sandbox starts, ScriptCards will register to observe TokenMod's changes and fire a `change:graphic` trigger when TokenMod reports one. This is **off by default** to avoid surprising existing setups — enable it by setting the attribute `listen_to_tokenmod` to `1` (current value) on the `ScriptCards_Triggers` character.
+### Data statements (`--d`)
+
+A BASIC-style `DATA`/`READ` queue:
+
+| Statement | Effect |
+|---|---|
+| `--d!\|value1;value2;"value; with delimiter"` | Define data. All `--d!` lines are loaded before the script runs, in order, wherever they appear. |
+| `--dVariableName\|` | Read the next value into a string variable (`EndOfDataError` when the data runs out). |
+| `--d<\|` | Restore: start reading from the first value again. |
+
+```
+!script {{
+  --d!|Goblin;7;Orc;15;Ogre;59
+  --%i|1;3
+    --dName| --dHP|
+    --+[&Name]|[&HP] HP
+  --%|
+}}
+```
+
+### Console log (`--\`)
+
+```
+--\|The value of Roll is [$Roll.Raw]
+--log|The value of Roll is [$Roll.Raw]
+```
+
+Writes the content (with references resolved) to the API console. `--log|` does the same thing as `--\|` and is easier to read. The tag must be exactly `log` (in any capitalization). Other tags that start with `l` are [load statements](#persistent-storage).
+
+`--log|` was added in 3.0.27. (Before 3.0.27, if the text didn't contain another `|`, `--\|text` logged `/Error - No Line Content Specified` instead of the text.)
 
 ---
 
 ## Libraries
 
-Libraries are reusable collections of ScriptCards procedures distributed as **handout** content, so they can be shared across scripts without copy-pasting.
+A library is a collection of reusable procedures stored in a handout, which any script can include.
 
-**To use a library:**
-1. Paste the library's contents into a **handout** whose name matches what the library expects (by convention, `ScriptCards Library <shortname>`, e.g. `ScriptCards Library snlib`).
-2. Reference it in your script with the inclusion marker `+++libraryshortname+++` (e.g. `+++snlib+++`), which makes the library's procedures available for use within your script via normal `-->`/GOSUB calls.
+### Creating a library
 
-The community-maintained `systemneutrallib` (`snlib`) is a good example, consolidating general-purpose utility procedures (status-marker increment/decrement helpers, turn-order lookups, etc.) that aren't tied to a specific game system, gathered from various individual sample scripts.
+1. Create a handout named `ScriptCards Library <name>`, for example `ScriptCards Library snlib`. The name is case sensitive.
+2. Put the library code in the handout's **Notes**. It is written like any other ScriptCards code, but without the `!script {{ }}` wrapper. The library reader removes paragraph and line-break markup, but other rich-text formatting, and invisible characters added by the browser, can break the code. Don't type or edit library code in Roll20's handout editor. Instead:
+   - Click in the Notes field, select everything (Ctrl+A), and paste as **plain text** with **Ctrl+Shift+V** (or right-click → *Paste as plain text*). A normal paste brings in background and text colors and other HTML.
+   - Chrome, Edge, and Brave can add HTML even when you paste as plain text (Firefox generally doesn't). With these browsers, use the **single-line** version of the library: the `-oneline` files in the repository, or your own code joined into one line (in Notepad++: Ctrl+A, then Ctrl+J). Line breaks don't matter to ScriptCards.
+   - Keep the master copy in a text editor and paste the whole library again after every change.
 
-### Checking whether an optional library is actually present
+Library code is **not** processed by Roll20's chat server, so it cannot use `@{...}` attribute references or `?{...}` roll queries. Use `[*...]` references and pass values in as parameters instead.
 
-Since a `+++libname+++` inclusion silently does nothing if the expected handout doesn't exist, a script that wants to treat a library as *optional* needs its own way to detect that. The 5E Character Action Menu's approach: the library itself defines a trivial "ping" procedure, and the consuming script calls it and checks whether a marker variable got set:
+### Using a library
+
+```
+!script {{
+  +++dnd5elib+++
+  --#targettoken|@{target|token_id}
+  -->Lib5E_CheckDamageModifiers|ResistType;fire
+  --=Damage|2d10 [&ResistType]
+  --+Fire damage|[$Damage]
+}}
+```
+
+- Include libraries with `+++name+++`. It can be placed anywhere in the script and does not need a `--` line. List several libraries in **one** directive, separated by semicolons: `+++snlib;dnd5elib;MyLib+++`. The name must exactly match the part of the handout name after `ScriptCards Library `.
+- Libraries can't include other libraries. The `+++` directive is processed once, before the script runs (it has to be, so that all labels are known), so a `+++` line inside a library does nothing. List every library the script needs in the script's own directive. For the same reason a library can't be included conditionally.
+- The library code is appended to the end of your script, after an automatic `--X|`. Its procedures can be called just like procedures in your own script.
+- If two libraries (or your script and a library) define the same label, the last one wins and a warning is logged. Prefix your library's labels (for example `Lib5E_` for public procedures and `_Lib5E_` for internal ones) to avoid collisions.
+- Library handouts are read when the sandbox starts and re-read whenever any handout changes.
+
+### Detecting an optional library
+
+A missing library is silently skipped. To make a library optional, give it a trivial procedure that sets a flag, and test the flag:
 
 ```
 +++ActionMenuAddons+++
 -->LibAMA_CHECK_FOR_LIBRARY|UseAddons
+--?"[&UseAddons]" -eq "1"|[
+  --/|...features that need the library...
+--]|
 ```
 
-Inside `ActionMenuAddons`, `LibAMA_CHECK_FOR_LIBRARY` sets the string variable named by its parameter (here, `UseAddons`) to `1`. If the library handout isn't present, the GOSUB target doesn't exist, the call silently fails, and `UseAddons` is left unset — so the rest of the script can gate optional behavior behind `--?[&UseAddons] -eq "1"|[ ... --]|`. This is a reusable pattern worth documenting for anyone writing a library meant to be optional.
+```
+--:LibAMA_CHECK_FOR_LIBRARY|ReturnVariableName
+--&[%1%]|1
+--<|
+```
+
+If the library isn't present, the call logs an "undefined label" error and `UseAddons` stays empty.
+
+### Example libraries
+
+The [libraries folder](https://github.com/kjaegers/ScriptCards/tree/main/ScriptCards_Examples/libraries) on GitHub contains ready-to-use libraries. Each one documents its procedures in comments at the top. Files with "oneline" in the name are single-line versions of the same libraries.
+
+| Library | Handout name | Purpose |
+|---|---|---|
+| `systemneutrallib.scard` | `ScriptCards Library snlib` | General Roll20 utilities (status markers, turn order, and more) for any game system. |
+| `5Elib.scard` | `ScriptCards Library 5Elib` | Newer D&D 5E utility library. |
+| `dnd5elib.txt` | `ScriptCards Library dnd5elib` | Original D&D 5E library (damage resistances, spell slots, resources, global modifiers, Divine Smite dice). Some procedures require ChatSetAttr. |
+| `libNameGen.scard` | `ScriptCards Library namegen` | Random name generation. |
+| `ActionMenuAddons.scard` | `ScriptCards Library ActionMenuAddons` | Optional extensions for the 5E Character Action Menu. |
+
+---
+
+## Triggers
+
+Triggers run a ScriptCard automatically when something happens in the game, such as a token moving, an attribute changing, the page changing, or a message appearing in chat. You don't need to write any JavaScript.
+
+### Setting up
+
+1. Create a character named exactly **`ScriptCards_Triggers`** and **restart the sandbox**. The console logs `ScriptCards Triggers Active. Trigger Character ID is ...`.
+2. Add an **ability** to that character for each event. The ability name is the event name (see the table below), and its action is the script to run.
+3. Put the line `--/|TRIGGER_REPLACEMENTS` in the script. ScriptCards replaces it with `--&` statements that set string variables describing the event.
+
+Example ability named `change:campaign:playerpageid`:
+
+```
+!script {{
+  --/|TRIGGER_REPLACEMENTS
+  --#title|The action moves to...
+  --#activepage|[&NewPageID]
+  --+|[c][b][*P:name][/b][/c]
+}}
+```
+
+### Supported events
+
+| Ability name | Fires when | Variables |
+|---|---|---|
+| `change:attribute:AttrName` | The named attribute changes (on any character). | `AttributeOld<prop>`, `AttributeNew<prop>` |
+| `add:attribute` | An attribute is created. | `AttributeAdded` (ID) |
+| `add:character` | A character is created. | `CharAdded` (ID) |
+| `change:character` | A character object changes. | `CharChanged` (ID), `CharOld<prop>`/`CharNew<prop>` (also as `CharacterOld<prop>`/`CharacterNew<prop>`) |
+| `add:graphic` | A graphic/token is created. | `GraphicAdded` (ID) |
+| `change:graphic` | A graphic changes. | `GraphicOld<prop>`, `GraphicNew<prop>` (except notes, gmnotes, bio) |
+| `destroy:graphic` | A graphic is deleted. | `GraphicRemoved<prop>` |
+| `add:door` / `change:door` / `destroy:door` | Door created / changed / deleted. | `DoorAdded`; `DoorOld<prop>`/`DoorNew<prop>`; `DoorRemoved<prop>` |
+| `add:pin` / `change:pin` / `destroy:pin` | Map pin created / changed / deleted. | `Pin` (ID of the new pin); `PinOld<prop>`/`PinNew<prop>`; `PinRemoved<prop>` |
+| `add:page` / `change:page` / `destroy:page` | Page created / changed / deleted. | `PageAdded`; `PageOld<prop>`/`PageNew<prop>`; `PageRemoved<prop>` |
+| `change:campaign:playerpageid` | The player ribbon moves. | `PreviousPageID`, `NewPageID` |
+| `change:campaign:turnorder` | The turn order changes. | (none) |
+| `chat:message:Text` | A chat message containing `Text` is posted. | `TriggerWho`, `TriggerPlayerID`, `TriggerType`, `TriggerContent` |
+
+`<prop>` is the Roll20 property name exactly as Roll20 spells it, including leading underscores. For example: `AttributeOldcurrent`, `AttributeNewmax`, `AttributeOld_characterid`, `GraphicNewleft`, `DoorNewisOpen`. Variable names are case sensitive. Several abilities can share the same event name, and all of them will run (except for TokenMod changes; see [TokenMod integration](#tokenmod-integration)).
+
+For `change:` events, ScriptCards provides every property the object had before and after the change. Compare the old and new values to see what changed:
+
+```
+Ability name: change:attribute:hp
+!script {{
+  --/|TRIGGER_REPLACEMENTS
+  --?[&AttributeNewcurrent] -ge [&AttributeOldcurrent]|DONE
+  --#title|Ouch!
+  --+[*[&AttributeNew_characterid]:character_name]|took [=[&AttributeOldcurrent] - [&AttributeNewcurrent]] damage
+  --:DONE|
+}}
+```
+
+> **Important:** Roll20 fires these events only for changes made in the Roll20 interface, **not** for changes made by Mods. Changing a token with `--!t` or another Mod does not trigger `change:graphic`. The exception is TokenMod (see below).
+
+### Chat message triggers
+
+- The ability name is `chat:message:` followed by the text to watch for. Ability names can't contain spaces, so use dashes. Dashes in the ability name match spaces in the message. Matching is **case sensitive**.
+- The script **must** contain `--/|TRIGGER_REPLACEMENTS`. If it doesn't, an error is logged and the trigger is skipped. The replacement adds a hidden marker to the trigger's own output so that a trigger can't fire on its own card.
+- `TriggerType` is the Roll20 message type: `general`, `rollresult`, `gmrollresult`, `emote`, `whisper`, `desc`, or `api`.
+- Chat triggers are switched on at sandbox start only if at least one `chat:message:` ability exists then. After adding your first one, restart the sandbox.
+
+```
+Ability name: chat:message:FAILED-1-of-3
+!script {{
+  --/|TRIGGER_REPLACEMENTS
+  --+[&TriggerWho]|failed their first death save!
+}}
+```
+
+### TokenMod integration
+
+If the `ScriptCards_Triggers` character has an attribute `listen_to_tokenmod` with a current value of `1` when the sandbox starts, ScriptCards observes changes made by TokenMod and runs your `change:graphic` trigger for them (with `GraphicOld<prop>`/`GraphicNew<prop>` variables).
+
+> **Current behavior:** for TokenMod changes, only the **first** `change:graphic` ability found runs, even if you have several. Interface changes run all of them. This is a known issue to be fixed. Until then, if you rely on TokenMod observation, put all of your `change:graphic` handling in one ability.
 
 ---
 
 ## Running Scripts from Handouts
 
-*(Added v3.0.24a, experimental at introduction.)* Beyond running scripts from chat or abilities, `!sc-runhandout` executes ScriptCards content stored in a handout's `notes` or `gmnotes` field:
+*(Added in v3.0.24a, experimental.)* `!sc-runhandout` runs a script stored in a handout, which makes long scripts much easier to edit and share.
 
 ```
-!sc-runhandout <HandoutName OR HandoutID> [--option|value ...]
+!sc-runhandout HandoutNameOrID [--option|value ...]
 ```
 
-Options:
-
-| Option | Purpose |
+| Option | Effect |
 |---|---|
-| `--field|<notes\|gmnotes>` | Which handout field holds the script (default `notes`) |
-| `--select|<tokenid or comma-separated list>` | Populates `SC_SelectedTokens` |
-| `--target|<tokenid or comma-separated list>` | Populates `SC_TargetTokens` (a target-equivalent of `SC_SelectedTokens`) |
-| `--var|Name|Value` | Creates a string variable; repeatable for multiple variables |
-| `--mergeselect|<true\|1>` | Merges `--select` tokens with the currently VTT-selected tokens instead of replacing them (VTT selection appears first in the merged array; duplicates are not repeated) |
+| `--field\|notes` or `--field\|gmnotes` | Field containing the script (default `notes`). Alias: `--handoutfield`. |
+| `--select\|id1,id2,...` | Use these token IDs for `SC_SelectedTokens` instead of the current selection. Aliases: `--selected`, `--selectedtoken`, `--selectedtokens`. |
+| `--mergeselect\|true` | Combine `--select` tokens with the current selection (the current selection comes first, and a token in both appears twice). |
+| `--target\|id1,id2,...` | Fill the `SC_TargetTokens` array. Aliases: `--targettoken`, `--targettokens`. |
+| `--var\|Name\|Value` | Create a string variable. Repeat for more variables. |
 
 ```
 !sc-runhandout ScriptCards_MagicMissile
-!sc-runhandout ScriptCards_MagicMissile --select|@{selected|token_id} --target|@{target|token_id} --var|SpellLevel|3
+!sc-runhandout ScriptCards_MagicMissile --select|@{selected|token_id} --target|@{target|token_id} --var|SpellLevel|?{Level|1|2|3}
 ```
 
-**Important caveats:**
-1. Scripts read from a handout do **not** pass through Roll20's chat server, so `@{selected|...}`-style inline references and `?{...}` roll-queries are **not** processed automatically — pass any needed values explicitly via `--select`/`--target`/`--var` instead.
-2. All HTML/rich-text formatting is stripped when the handout is read — you can use Roll20's rich-text editor (bold, italics, etc.) purely to make the handout easier to *read and maintain*, but that formatting will not appear in the executed script. ScriptCards' own inline formatting tags in your **output** lines still work normally.
-3. Anything possible in a chat-window ScriptCard should also work from a handout; if you find an exception, it's considered a bug worth reporting.
+Notes:
+
+- The handout contains a complete script, including `!script {{ ... }}`.
+- All HTML formatting in the handout is removed before running. You can use bold, colors, and other formatting in the handout editor to make the code readable, and it won't affect the script.
+- The handout's text does not pass through Roll20's chat server, so `@{...}` and `?{...}` inside the handout are **not** processed. Put them in the `!sc-runhandout` command line instead, as `--select`, `--target`, or `--var` values, as shown above.
+- Anything that works in a chat script should work from a handout. Report differences as bugs.
 
 ---
 
-## Beacon (D&D 2024 / New-Sheet) Support
+## Beacon Sheet Support (D&D 2024 and other new sheets)
 
-"Beacon" is Roll20's newer character-sheet SDK/architecture (used by D&D 2024 and some newer community sheets), with a hierarchical internal data structure rather than the older flat attribute model. Support for it is a major, still-evolving area of ScriptCards as of v3.0.x.
+"Beacon" is Roll20's newer character-sheet framework, used by the D&D 2024 sheet and a number of community sheets. Beacon sheets store data as nested structures rather than flat attributes, and many values are computed by the sheet. Beacon support is **experimental** and is evolving quickly. Version 3.0.26's expanded support is primarily the work of Timothy B.
+
+> The complete list of D&D 2024 aliases, structured paths, typed collections, value domains, and write guidance is in [`DND2024_Beacon_Sheet_Reference`](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_API/DND2024_Beacon_Sheet_Reference) in the repository. This section summarizes the concepts.
 
 ### Enabling
 
-- Requires the **Experimental sandbox** (Game Settings → API Scripts → Sandbox). The default sandbox does not expose Beacon fields to the API at all.
-- Set `--#beaconsheet|1` in your script to enable Beacon-specific handling.
+- Use a sandbox that exposes Roll20's Beacon sheet functions (the **Experimental** sandbox at the time of writing).
+- Put `--#beaconsheet|1` near the top of the script. With it on, attribute reads and writes, repeating-section statements, and the repeating-section functions are routed through the Beacon adapter. Without it, ScriptCards behaves exactly as it does for classic sheets.
 
-### Reading and writing fields
+### Migrating from `b-` / `c-` prefixes
 
-- Read: `[*S:c-hp]` or `[*S:b-hp]` (the `c-`/`b-` prefixes are interchangeable; `c-` reflects the internal "computed" field name, `b-` is offered as a friendlier alias).
-- Write: `--!c:CharacterID|c-hp:10` (supports `+=`/`-=` relative adjustment).
-- Some fields are **read-only**; writing to one logs a console message rather than erroring silently.
+Earlier versions used `b-` or `c-` prefixes for Beacon fields. **These prefixes have been removed.** Writes that use them are rejected with a migration error. Add `--#beaconsheet|1` and drop the prefix:
+
+| Old | Current |
+|---|---|
+| `[*S:b-hp]`, `[*S:c-hp]` | `[*S:hp]` |
+| `[*S:b-sheet->hitpoints->currentHP]` | `[*S:sheet->hitpoints->currentHP]` |
+| `--!c:[&CharID]\|c-hp:10` | `--!c:[&CharID]\|hp:10` |
+
+### Reading values
+
+All the usual reference forms work (`[*S:...]`, `[*T:...]`, `[*ID:...]`), and a trailing `^` reads the max value:
+
+| Location type | Example | Use it for |
+|---|---|---|
+| **Direct alias** | `[*S:hp]`, `[*S:strength_mod]`, `[*T:npc_ac]` | Individual values, especially computed ones. Many classic 5E attribute names are provided as aliases. |
+| **Structured path** | `[*S:sheet->settings->rolls->mode]` | Fixed settings and values stored in the sheet's data tree. `sheet` and `store` are equivalent roots. |
+| **Typed collection** | `[*S:actions->Dagger (Melee)->description]`, `[*S:speeds->Walk->valueFormula->flatValue]` | Fields of records such as actions, spells, items, speeds, ability scores, and conditions, written as `collection->selector->field`. The selector is a 0-based index or a unique identifying value (name, `shortID`, and so on). Matching ignores case, spaces, and punctuation. |
+| **Whole collection** | `[*S:speeds]` | A comma-separated summary of every record in the collection (for example `Walk 30, Fly 60`). |
+
+An unprefixed name is resolved in this order: local structured or typed data and D&D 2024 compatibility aliases, then Roll20's native sheet-item lookup, then a classic attribute with that name, then a custom field `user.<name>`. `[*S:character_id]` and `[*S:character_name]` always work.
+
+### Writing values
+
+| Statement | Writes |
+|---|---|
+| `--!c:CharID\|alias:value` | Direct aliases. |
+| `--!c:CharID\|sheet->path->leaf:value` | Structured paths. |
+| `--!c:CharID\|collection->selector->field:value` | Fields of existing typed-collection records. (Typed collections don't create records.) |
+| `--!c:CharID\|name:...` (and `avatar`, `bio`, `gmnotes`, `archived`, `inplayerjournals`, `controlledby`, `defaulttoken`) | Still set the character **object** properties. |
+| `--!a:CharID\|name:value` | Existing native sheet items, repeating compatibility fields (`repeating_...` or `[*R>field]`), and custom fields. |
+| `--!a:CharID\|!user.MyField:value` | Creates (with `!`) or sets a custom `user.*` field. A bare `!MyField:value` is stored as `user.MyField`. |
+
+`+=`/`-=` and the `^` (max) suffix are supported. Some values are read-only, and writing them logs an error. Check the reference's **Write using** column for each location.
 
 ```
 !script {{
---&id|@{selected|character_id}
---+Current HP|[*[&id]:c-hp]
---=NewHP|1d20
---!c:[&id]|c-hp:[$NewHP.Raw]
---+New HP|[*[&id]:c-hp]
+  --#beaconsheet|1
+  --#sourcetoken|@{selected|token_id}
+  --&CharID|[*S:character_id]
+  --+HP|[*S:hp] / [*S:hp^]
+  --!c:[&CharID]|hp:-=5
+  --!c:[&CharID]|conditions->Poisoned->_active:true
+  --+HP now|[*S:hp]
 }}
 ```
 
-### Field-name mapping differences
+### Repeating sections on Beacon sheets
 
-Beacon's hierarchical structure means many field names differ from their D&D 2014 flat-attribute equivalents. For example, `hp` in the 2014 sheet corresponds to `sheet->hitpoints->currentHP` internally in the 2024 sheet (though a flat `hp` alias is provided for convenience). A reference table of known field mappings is being maintained in the GitHub repo as `DND2024_beacon_sheet_reference.md`, described as a living/growing document.
+With `--#beaconsheet|1`, the `--R` statements, `[*R:...]`/`[*R>...]` references, `array;fromrepeatingsection`/`fullrepeatingsection`, `hash;fromrepeatingsection`/`fromrepeatingrow`, `repeatingrow;copybyindex`/`copybyfieldmatch`, and `--!or` all work through the Beacon adapter, using the compatibility section and field names (for example `repeating_spell-1` and `spellname`). `[*R>field]` returns a path that `--!a` can write to. `repeatingrow;copyfromdatagrid` is not supported on Beacon sheets.
 
-### Known limitations (experimental as of v3.0.30)
+### Token bars
 
-- `c-`/`b-` prefixed reads/writes are **not currently supported** for non-D&D Beacon sheets (community sheets built on the Beacon SDK generally have much simpler structures than the D&D 2024 sheet, but ScriptCards' current field-mapping tables are D&D-2024-focused).
-- Because this breaks scripts written against non-D&D Beacon sheets that expected `c-`/`b-` to work generically, a future update is expected to make ScriptCards gracefully strip/ignore unsupported prefixes rather than fail.
-- v3.0.30 credits **Timothy B.** (creator of Tim's Spellbook Mod and Tim's NPC Stat Block Mod) as the primary author of this expanded Beacon support.
+When a token bar is linked to a computed Beacon value, `--!t:ID|bar1_value:...` writes the value to the character sheet. `--!t:ID|bar1_link:name` accepts Beacon computed property names.
+
+### Other Beacon sheets
+
+Community Beacon sheets usually have much simpler data than the D&D 2024 sheet. Their values can be read with plain names (through Roll20's native sheet-item lookup) or by drilling into structured attributes with `->`:
+
+```
+[*S:role->role->name]
+[*S:role->specialty->name]
+```
+
+A missing base attribute returns `undefined`, and a missing nested field returns `Object.object`.
+
+### Performance
+
+Native Beacon lookups are slow compared with classic attributes. ScriptCards caches results for the duration of a script, runs up to three native lookups at once, and scans ahead (the current line and up to seven following lines) to start independent lookups early. Prefer direct aliases, structured paths, and typed collections, which are answered locally. Enable `--#functionbenchmarking|1` to see a Beacon performance report in the console (for example `sheetItemSdkCalls`, the number of native calls made).
 
 ---
 
-## API Integration (Calling Other Scripts)
+## Debugging & Performance
 
-ScriptCards has **two distinct ways** to integrate with other API scripts, confirmed from source. The first draft only had the first of these.
+| Tool | Use |
+|---|---|
+| `--\\|text` or `--log\|text` | Write text (with resolved references) to the API console. |
+| `--#debug\|1` | Log every executed line (with references resolved), setting changes, reference resolution, conditional results, and loop starts/ends. Very verbose. Turn it on around the problem area and off again with `--#debug\|0`. |
+| `--~\|system;dumpvariables;rolls` | Log all variables of a type: `rolls`, `string`, `array`, or `hash` (also `hashtable`/`hashtables`). |
+| `--Rdump\|` | Log all fields of the current repeating row. |
+| `--~\|string;bytes;VarName` | Log the character codes of a string (for finding invisible characters). |
+| `--#functionbenchmarking\|1` | At the end of the script, log call counts for each procedure, Beacon performance statistics, total execution time in milliseconds, and the number of lines executed. |
+| `--#executionlimit\|N` | Raise (or lower) the 40,000-line safety limit. Reaching it logs `Execution Limit Reached` and stops the script. |
 
-### Calling another script's ability directly — `--@`
+Common error messages in the API console:
 
-See [Additional Command Families → API Integration](#additional-command-families) for the general-purpose form (`--@apicommandname|params...`), which builds and sends a `!apicommandname ...` chat command directly — this is what the wiki's "API Integration (call other API scripts)" feature bullet refers to.
-
-### Running an ability on a character — `system;runaction`
-
-A second, different mechanism: rather than calling another API script's command syntax directly, this looks up and runs an **ability** (macro) defined on a character, which may itself contain a call into another API script:
-
-```
---~|system;runaction;CharacterID;AbilityName;param1;param2;param3;param4;...
-```
-
-This looks up ability `AbilityName` (case sensitive) on the given character, reads its Action text, and replaces `[REPL1]`, `[REPL2]`, etc. with the supplied parameters. The sequence `-_-_` in the target ability's action gets replaced with a double-dash (`--`) in the final generated macro, letting the called action safely include tag-prefix-like sequences.
-
-Because these calls are issued by the API directly (not by a player sending a chat message), there is no "current player" context — interactive elements (targets, roll queries) in the called action won't work, but you can still pass IDs explicitly as `[REPL]` parameters.
-
-```
---~|system;runaction;@{Macro_Mule|character_id};SetMarker;@{selected|token_id};+;blue
-```
-(`runability` is an accepted alias for `runaction`.)
-
-**Known limitation:** the Roll20 API does not expose certain context (the sending player's ID, currently selected tokens) to a script invoked this way, unless that context is passed explicitly. If a target script relies on reading that context itself, it cannot be reliably driven this way.
-
-### Which one to use
-
-- **`--@`** — call another API script's `!command` syntax directly, as if you'd typed it in chat yourself. Best when you just need to trigger another script's existing chat command (e.g. `--@token-mod|--ids [&TID] --set statusmarkers|blue`).
-- **`system;runaction`** — run a specific ability/macro stored on a character sheet, with parameter substitution. Best when the integration logic already lives in a character ability you want to reuse/parameterize.
+| Message | Usual cause |
+|---|---|
+| `Line N is missing a \| character` | A statement without `\|`, often from a stray `--` inside text. |
+| `Label X is not defined` | A typo in a label, or a missing library. |
+| `For...Each loop without a defined array or with empty array` | See [For Each](#for-each). |
+| `Loop end statement without an active loop` | An extra `--%\|`, or a `foreach` over an empty array. |
+| `Warning - redefined label` / `Similar labels` | Duplicate labels, or labels that differ only in capitalization. |
+| `Parameter content is not valid` | Unbalanced quotes in procedure parameters. |
 
 ---
 
-## String Functions Reference
+## Chat Command Reference
 
-**There are two separate, complete string-function systems in ScriptCards**, confirmed directly from source. The first draft conflated them; they're distinct.
-
-### System 1 — Inline modifiers: `[&VariableName(function)]`
-
-Applied directly inside a variable reference. This is the complete list from the source dispatcher:
-
-| Function | Effect |
+| Command | Purpose |
 |---|---|
-| `length` | String length |
-| `tolowercase` (aliases `lower`, `tolower`, `lowercase`) | Lowercase |
-| `touppercase` (aliases `upper`, `toupper`, `uppercase`) | Uppercase |
-| `totitlecase` (aliases `titlecase`, `title`) | Title Case |
-| `reverse` | Reverses the string front-to-back |
-| `contains` / `includes` (case-sensitive), `icontains` / `iincludes` (case-insensitive) | `[&Var(contains,text)]` → `1` or `0` |
-| `word` | `[&Var(word,N)]` — Nth space-separated word (1-based); negative N counts from the end; `0` returns the full string |
-| `indexof` / `iindexof` | Position of a substring (case-sensitive / insensitive); `-1` if not found |
-| `lastindexof` / `ilastindexof` | Position of the *last* occurrence |
-| `replace` | `[&Var(replace,find,replacement)]` — replaces the first occurrence |
-| `replaceall` | Replaces every occurrence (guards against the replacement text containing the search text, to avoid an infinite loop — logs an error and leaves the value unchanged if so) |
-| `before` | Everything before the first occurrence of a substring (returns the full string if not found) |
-| `after` | Everything after the first occurrence |
-| `split` | `[&Var(split,delimiter,index)]` — splits and returns one piece |
-| `numbersonly` | Keeps only digits `0`–`9` |
-| `nonumbers` | Removes digits |
-| `numericonly` | Keeps only `-`, `.`, and digits |
-| `alphaonly` | Keeps only letters |
-| `isnumeric` | `1` if the value is all digits, else `0` |
-| `(#)` or `(#,#)` — numeric args | Substring form: single number = start index to end; two numbers = start,length (negative length trims from the end instead) |
-
-Example, given `&Test` = `-abc123.zyx89`:
-```
-[&Test(numbersonly)]  → 12389
-[&Test(nonumbers)]    → -abc.zyx
-[&Test(alphaonly)]    → abczyx
-[&Test(numericonly)]  → -123.89
-[&Test(reverse)]      → 98yzx.321cba-
-```
-
-### System 2 — Function calls: `--~|string;function;...`
-
-A completely separate family, invoked via the function-call tag rather than inline. Confirmed list, grouped by parameter count:
-
-**Two parameters** (`--~ResultVar|string;function;SourceValue`):
-
-| Function | Effect |
-|---|---|
-| `strlength` / `length` | Length, returned as a **roll variable** (not a string variable) |
-| `tolowercase` | Lowercase |
-| `touppercase` | Uppercase |
-| `striphtml` | Strips HTML tags |
-| `striplinefeeds` (aliases `linefeedstobr`, `linefeedstobrs`) | Replaces line breaks (`\r\n`/`\n`) with `<br>` |
-| `brtolinefeed` (aliases `brtolinefeeds`, `brstolinefeed`, `brstolinefeeds`) | Replaces `<br>` tags back with `\n` |
-| `trim` | Trims leading/trailing whitespace |
-| `onlynumbers` | Strips non-digits, preserving a leading `-` if present |
-| `nonumbers` | Strips digits |
-| `totitlecase` | Title Case |
-| `bytes` | Logs the character-code of each character in the named string variable to console (debug aid, not a transform — note this takes the *variable name*, not its value) |
-
-**Three parameters** (`--~ResultVar|string;function;Arg;SourceValue`):
-
-| Function | Effect |
-|---|---|
-| `split` | Splits `SourceValue` on delimiter `Arg`; results go into `ResultVar1`, `ResultVar2`, ... and the count goes into a roll variable `ResultVarCount` |
-| `before` | Everything before the first occurrence of `Arg` in `SourceValue` |
-| `after` | Everything after the first occurrence of `Arg` |
-| `left` | First `Arg` characters of `SourceValue` |
-| `right` | Last `Arg` characters of `SourceValue` |
-| `stripchars` | Removes every character found in `Arg` from `SourceValue` |
-
-**Four parameters** (`--~ResultVar|string;function;Arg1;Arg2;SourceValue`):
-
-| Function | Effect |
-|---|---|
-| `substring` | `substring;start;length;SourceValue` — 1-based start position |
-| `replace` | Replaces the first occurrence of `Arg1` with `Arg2` |
-| `replaceall` | Replaces every occurrence (same self-reference guard as the inline version) |
-
-**Variable parameters:**
-
-| Function | Effect |
-|---|---|
-| `replaceencoding` | Decodes `%xx`-style percent-encoded characters (angle/square/curly brackets, quotes, commas, percent, ampersand, parens, plus, minus, divide, equals) across all remaining parameters joined together |
-
-**Global escaping:** `\[` and `\]` are automatically converted to literal `[` and `]` anywhere in a script (v2.7.26+), letting you include literal brackets without them being parsed as a reference.
+| `!script {{ ... }}` (also `!scriptcard`, `!scriptcards`) | Run a script. |
+| `!sc-runhandout Handout [options]` | Run a script stored in a handout. See [Running Scripts from Handouts](#running-scripts-from-handouts). |
+| `!sc-liststoredsettings [Group]` | List stored settings groups, or one group's settings. |
+| `!sc-addstoredsetting Group\|setting\|value` | Add a setting to a group. |
+| `!sc-editstoredsetting Group\|setting\|value` | Change a setting in a group. |
+| `!sc-deleteindividualstoredsetting Group\|setting` | Remove a setting from a group. |
+| `!sc-deletestoredsettings Group` | Delete a settings group. |
+| `!sc-purgestoredsettings` | Delete all settings groups. |
+| `!sc-reloadtemplates` | Reload override templates (including `ScriptCards_TemplateMule`). |
+| `!sc-purgestachedscripts` | Free memory used by saved reentrant and information-request scripts. (Note the spelling.) |
+| `!sc-reentrant ...`, `!sc-resume ...` | Used internally by `[rbutton]` and `--i` buttons. |
 
 ---
 
-## Additional Command Families
+## For Mod Developers
 
-These don't appear in the wiki summary, the changelog, or any forum thread I found — they only turned up by reading the dispatcher directly. All are confirmed from source.
+### Observing ScriptCards token changes
 
-### Case Statement
+Because changes made by Mods don't fire Roll20 events, other Mods won't notice when ScriptCards changes a token with `--!t`. Mods can register to be told about these changes:
 
-A multi-way branch, similar in spirit to a `switch` statement, and sharing its destination mini-language with `--?` conditionals (see the destination-code table below):
-
-```
---cVariableOrValue|Match1:Destination1|Match2:Destination2|...
-```
-
-`VariableOrValue` (the tag content after `c`) is compared case-insensitively against each `Match` in turn. On the first match, the corresponding `Destination` is executed. Escaped `\|` inside a destination lets a literal `|` appear where needed.
-
-**Destination codes** (shared with `--?` block conditionals):
-
-| Prefix | Meaning |
-|---|---|
-| *(none)* | GOTO — jump to a label |
-| `>LabelName;params` | GOSUB — call a label, pushing a return address |
-| `<` | Return from the current GOSUB |
-| `%` or `%!` | Loop control — advance the current loop, or (`%!`) break out of it |
-| `+Tag;Content` | Emit a normal output line directly |
-| `*Tag;Content` | Emit a GM-only output line directly |
-| `=VarName;Value` | Set a roll variable |
-| `&VarName;Value` | Set a string variable |
-
-```
-!script {{
---&Choice|B
---cChoice|A:GoA|B:GoB|C:GoC
---X|
---:GoA|
---+|You picked A
---<|
---:GoB|
---+|You picked B
---<|
---:GoC|
---+|You picked C
---<|
-}}
+```javascript
+if ('undefined' !== typeof ScriptCards && ScriptCards.ObserveTokenChange) {
+    ScriptCards.ObserveTokenChange(function (obj, prev) {
+        myTokenChangeHandler(obj, prev);
+    });
+}
 ```
 
-### Data / Read Queue
+The handler receives the token object and a copy of its previous properties after each `--!t` change. A script can suppress notifications with `--#dontnotifyobservers|1`. ScriptCards itself observes TokenMod in the same way (see [TokenMod integration](#tokenmod-integration)).
 
-A BASIC-style `DATA`/`READ` mechanism — a script can preload a queue of values and pull from it sequentially.
+### Version information
 
-```
---d!|Value1;Value2;Value3;...
-```
-Preloads the queue (processed in the pre-pass, before the script runs, so it works regardless of where in the script it's placed).
-
-```
---dVariableName|
-```
-Reads the next value off the queue into string variable `VariableName`. If the queue is empty, the variable is set to `EndOfDataError`.
-
-```
---d<|
-```
-Resets ("restores") the queue back to its original loaded state, so it can be read through again from the start.
-
-### GOTO
-
-```
---^LabelName|
-```
-Jumps directly to a label with no return address pushed — see [Procedures & Subroutines](#procedures--subroutines-gosub).
-
-### API Integration — calling another API script directly
-
-```
---@apicommandname|params...
-```
-Builds and sends `!apicommandname params...` to Roll20's chat/API pipeline as the executing player — this is the general-purpose "API Integration" feature referenced in the wiki's feature summary. Full details, including the underscore-escaping and SelectManager/ZeroFrame/Fetch deferral behavior, and how this compares to the separate `system;runaction` mechanism, are in [API Integration (Calling Other Scripts)](#api-integration-calling-other-scripts).
-
-### Emote
-
-```
---eSpeakerName|MessageContent
-```
-Sends `MessageContent` to chat as spoken by `SpeakerName` (via Roll20's `sendChat`) — independent of the card itself. Useful for narration/flavor text that shouldn't be part of the formatted card.
-
-### Wait / Delay
-
-```
---wSeconds:TagAndContent|
-```
-or, with no delay parsing (just wait for game-driven continuation):
-```
---w|
-```
-
-Delays execution of a follow-up mini-script by `Seconds`, re-invoking ScriptCards after the delay with the given tag/content, automatically hiding the card (or just the title card, if the delayed tag starts with `+` or `*`) for that follow-up run.
-
-### Visual Effects
-
-```
---vtoken|effectParams...
-```
-Triggers Roll20's built-in visual-effects system (spell-effect animations, etc.) targeting a token, using space-separated parameters. This wraps Roll20's native `spawnFx`/visual effects API rather than implementing its own animation system.
+`API_Meta.ScriptCards.version` and `API_Meta.ScriptCards.numericVersion` hold the running version. Scripts can read `[&ScriptCards_Version]` and `[&SC_VERSION_NUMERIC]`.
 
 ---
 
-## Console Logging & Debugging
+## Coming from PowerCards
 
-### `--\` — direct console log
-
-**Correcting the first draft:** the console-log tag is a **backslash (`--\`)**, not the comment tag (`--/`). These are two completely different tags that happen to look similar — `--/` lines are filtered out before the script ever executes and produce no output anywhere, while `--\` lines are actively processed and write their content to the API console.
-
-```
---\|Whatever you want logged appears here
-```
-
-### `--~|system;dumpvariables;TYPE`
-
-Logs the current value of all variables of the given type to the API console. **Complete, confirmed list of types:**
-
-| Type | Dumps |
+| PowerCards | ScriptCards |
 |---|---|
-| `rolls` | All roll variables |
-| `string` | All string variables |
-| `array` | All array variables |
-| `hash` (aliases `hashtable`, `hashtables`) | All hash tables |
-
-Console logs are accessible via Game Settings → API Scripts → the console log, persist across a script's execution, and remain visible after the script finishes — useful for reviewing execution history without exposing internal mechanics to players (unlike chat output, which is visible in-game).
-
-`--#functionbenchmarking|1` (see [Card Settings](#card-settings-reference)) logs per-procedure call counts and total script execution time after the run completes.
-
-### `--~|system;readsetting;SettingName`
-
-A small related utility found in source but not documented anywhere: reads the current value of any card setting into a string variable, e.g. `--~CurrentTitle|system;readsetting;title`.
+| Almost every line produces output. | Only `--+` and `--*` lines (and `+`/`*` actions) produce output. |
+| Lines are `--UniqueTag\|content`. | Lines are `--<type><tag>\|content`. The first character is the statement type, and tags need not be unique. |
+| Processed top to bottom. `--skipto` only hides lines. | True branching, procedures with parameters, loops, and code blocks. |
+| Conditionals show or hide a line. | Conditionals branch, call, set variables, output lines, or control loops. |
+| Relies on Roll20 inline rolls. Results can't feed later rolls. | Has its own roll parser. Roll and string variables can be used in any later line. Inline rolls are reduced to their final value. |
 
 ---
 
-## Known Limitations
+## Known Limitations & Quirks
 
-- **Does not parse Roll20 native inline rolls** (`[[ ... ]]`). Use ScriptCards' own `--=` roll statements.
-- **`[[`/`]]` adjacency**: nested bracket syntax (e.g. deeply nested inline conditionals) can accidentally produce adjacent `[[` or `]]` sequences, which Roll20 misinterprets as inline-roll delimiters. Separate them with a space.
-- **Only graphic objects** can currently be deleted via `--!x` (not characters, handouts, etc., through that specific command).
-- **API-invoked actions lack player/session context** (selected tokens, sending player ID) unless explicitly passed — relevant when using `system;runaction` to call another script's macro.
-- **DataGrids** are experimental, with a known text-qualifier parsing issue when using `"` as the qualifier character (use `` ` `` instead for now).
-- Roll20's own sandbox will detect and halt genuine infinite loops automatically.
-- **Dice formula edge cases:** several dice-formula modifiers documented under [Dice Roll Formula Syntax](#dice-roll-formula-syntax) — the `<`/`>` direction on success counting, the `f>Q` failure-counting variant, and the `!l` (keep-lowest) exploding-die modifier — appear to behave differently from their documented description when read against the current source. These are flagged there as potential issues under review rather than confirmed bugs.
+- **Roll20 processes `@{...}` and `?{...}` before the script runs**, everywhere in the script. Use `--i` to ask questions only when needed, and `[*...]` references for values that change during the script.
+- **`--` always starts a new statement.** Use `${ ... $}` blocks, or `_` in button actions and `--@` calls.
+- **`[[` and `]]`** are treated by Roll20 as inline rolls. Separate nested brackets with spaces or use `\\[`/`\\]`.
+- **Roll expressions evaluate strictly left to right**, without precedence or parentheses.
+- **Code blocks cannot be nested.**
+- **`foreach` over an empty or missing array does not skip the loop body.** Check the length first.
+- **Conditions are split on spaces.** Quote values that may contain spaces.
+- **Mods called with `--@` or `system;runaction` have no player or selection context.**
+- **API changes don't fire Roll20 events**, so `--!` changes don't trigger triggers (except through TokenMod observation).
+- **Only graphics can be deleted** (`--!x`, `object;token;delete`).
+- **When a procedure is called from a conditional or case action** (`>Label;params`), `[%1%]` is the first parameter as usual, but the `args` array also contains the label name at index 0. With `-->`, `args(0)` is the first parameter.
+- **Dice formats:** `XdY<Z` behaves like `XdY>Z`, `XdY!<Q` like `XdY!>Q`, and `XdY!l` should not be used (see [Dice formats](#dice-formats)).
+- **TokenMod observation runs only the first `change:graphic` trigger (bug).** See [TokenMod integration](#tokenmod-integration).
+- **Indexed repeating references (`[*R:CharID:section:N:field]`) only partly change the current row.** After using one, reload a row before using `[*R>field]` or `--Rnext`. See [Reading row data](#reading-row-data-r).
+- **An unnamed inline roll can't contain `:`** (for example `{MIN:0}`). Name it: `[=tmp:...]`. See [Inline rolls](#inline-rolls-).
+- **`--i` prompts are whispered by player name**, so players whose names share a first word can receive each other's prompts.
+- **DataGrids** are experimental. Prefer the backtick as the text qualifier.
+- **Beacon support** is experimental and currently focused on the D&D 2024 sheet.
 
 ---
 
 ## Version History Highlights
 
-This is a **summarized** version history covering major/breaking changes, not a full line-by-line changelog (the complete changelog is authoritative and lives at `ScriptCards_API/changelog.txt` in the GitHub repo — link this document to it rather than duplicating it in full).
+This is a summary. The [changelog](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_API/changelog.txt) is the complete record.
 
-- **v3.0.30 (experimental):** Major expansion of Beacon/D&D 2024 sheet support (primarily by Timothy B.), including a field-mapping reference doc.
-- **v3.0.24a–v3.0.25a (experimental):** `!sc-runhandout` (run scripts stored in handouts); DataGrids (CSV-backed tabular variables from handouts).
-- **v3.0.23:** `--!x` token deletion command.
-- **v3.0.22:** Literal-text blocks (`${ ... $}`) and `{{`/`}}` escaping (`!{!{`/`!}!}`); repeating-row copy by field name.
-- **v3.0.21:** Repeating-row copy by index (experimental); new turn-order `next`/`previous` functions.
-- **v3.0.19:** Message queuing (prevents concurrent script runs from clobbering shared variables); handout creation/modification (`--!oh`/`--!h`).
-- **v3.0.17:** Pointer variables (`--P`); array `abilities` function.
-- **v3.0.0 — BREAKING:** Script converted to **async** code to support Beacon sheets. Direct `bio`/`notes`/`gmnotes` field access added. Beacon fields accessible via `b-`/`c-` prefixes (Experimental sandbox required).
-- **v2.7.36:** `chat:message` triggers (experimental).
-- **v2.7.30:** Graphic/token creation (`--!ot`) and deletion (`object;token;delete`).
-- **v2.7.29:** Initial Beacon SDK nested-reference support (`->` syntax) for pre-2024-sheet Beacon sheets like Candela Obscura.
-- **v2.7.28:** Regex conditional operators (`-match`/`-imatch`); `\|` escaping in tag/content separation.
-- **v2.7.0:** Major refactor for maintainability/sandbox friendliness; `--z` (z-order); `--#storagecharid`; `--#gmoutputtarget`; `--#functionbenchmarking`; `SC_VERSION_NUMERIC`.
-- **v2.6.4 — BREAKING:** `[*...]` object-type specifier changed from `::` to `:::` to avoid colliding with status-marker names. *(Scripts written before this version using the old `::` object-type syntax may need review.)*
-- **v2.6.2:** Hash tables (associative arrays) introduced.
-- **v2.6.0 (experimental):** Typed persistent save/load system (`--s$`/`--s&`/`--s@`/`--s:`/`--s#` and load counterparts) via a dedicated `ScriptCards_Storage` character.
-- **v2.5.0:** `speakingas` settable via object modification using `^` instead of `|`.
-- **v2.4.5:** Rollable table/table-entry creation (`--!o#`/`--!oe`).
-- **v2.4.3:** Explicit indexed repeating-section references (`[*R:CharID:section:rowindex:attribute]` and the `[*R>...]` attribute-name form).
+- **v3.0.27 (experimental):** `--log|text` console logging, a fix for `--\|text` lines without a second `|`, and the `storagecharacterid` alias for `storagecharid`.
+- **v3.0.26 (experimental):** Major expansion of Beacon / D&D 2024 support (primarily by Timothy B.): `--#beaconsheet|1`, direct aliases, structured paths, typed collections, Beacon repeating sections, and the D&D 2024 sheet reference. The `b-`/`c-` prefixes were removed.
+- **v3.0.25 / 3.0.25a (experimental):** DataGrids.
+- **v3.0.24a (experimental):** `!sc-runhandout`.
+- **v3.0.23:** `--!x` token deletion.
+- **v3.0.22:** `${ ... $}` literal blocks, `!{!{`/`!}!}` escapes, `repeatingrow;copybyfieldmatch`, and alternate destination sections for row copies.
+- **v3.0.21:** `repeatingrow;copybyindex`; `turnorder;next`/`previous`.
+- **v3.0.19:** Chat-message queuing (concurrent scripts no longer clobber each other's variables); handout creation and modification (`--!oh`/`--!h`).
+- **v3.0.17:** Pointer variables (`--P`); `array;abilities`.
+- **v3.0.0 (breaking):** The interpreter became asynchronous to support Beacon sheets. Direct `bio`/`notes`/`gmnotes` access.
+- **v2.7.36:** `chat:message` triggers.
+- **v2.7.30:** Token creation (`--!ot`) and deletion (`object;token;delete`).
+- **v2.7.29:** `->` nested references for Beacon-style structured attributes.
+- **v2.7.28:** Regex operators `-match`/`-imatch`; `\\|` escaping in tags.
+- **v2.7.27:** `limitmaxbarvalues`; `\\|` in `--!a`, `--!t`, `--c` values.
+- **v2.7.26:** `\\[` and `\\]` escapes.
+- **v2.7.0:** Major refactor; `--z`; `storagecharid`; `gmoutputtarget`; `functionbenchmarking`; `SC_VERSION_NUMERIC`.
+- **v2.6.4 (breaking):** Default values in references use `:::` (previously `::`).
+- **v2.6.0 – 2.6.2:** Typed persistent storage on `ScriptCards_Storage`; hash tables.
+- **v2.4.5:** Rollable table and table entry creation (`--!o#`/`--!oe`).
+- **v2.4.3:** Indexed repeating references (`[*R:CharID:section:index:field]`, `[*R>...]`, `rowcount`).
+- **v2.2.0:** Override templates.
+- **v2.1.5 – 2.1.6:** Inline string modifiers (`[&Var(start,count)]` in 2.1.5; named modifiers such as `[&Var(tolowercase)]` in 2.1.6).
+- **v2.0.5:** `<` (return) as a conditional/case action.
+- **v2.0.0:** Triggers (`ScriptCards_Triggers`) leave the experimental branch; `ping` visual effects.

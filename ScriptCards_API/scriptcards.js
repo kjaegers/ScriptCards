@@ -27,8 +27,8 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 	*/
 
 	const APINAME = "ScriptCards";
-	const APIVERSION = "3.0.26-beacon-experimental.139 EXPERIMENTAL";
-	const NUMERIC_VERSION = "300260"
+	const APIVERSION = "3.0.27-beacon-experimental.139 EXPERIMENTAL";
+	const NUMERIC_VERSION = "300270"
 	const APIAUTHOR = "Kurt Jaegers";
 	const debugMode = false;
 
@@ -39,7 +39,8 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 		"norollhilight": "norollhilight",
 		"buttonbackgroundcolor": "buttonbackground",
 		"concatentioncharacter": "concatenationcharacter",
-		"reentry": "reentrant"
+		"reentry": "reentrant",
+		"storagecharacterid": "storagecharid"
 	}
 
 	var lastExecutedByID;
@@ -1823,7 +1824,7 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 								case "d": handleDataReadCommands(thisTag); break;
 								case "e": handleEmoteCommands(thisTag, thisContent); break;
 								case "h": handleHasTableCommands(thisTag, hashTables, thisContent); break;
-								case "l": handleLoadCommands(thisTag, thisContent, cardParameters); break;
+								case "l": (thisTag.toLowerCase() === "log") ? handleConsoleLogs(thisTag, thisContent) : handleLoadCommands(thisTag, thisContent, cardParameters); break;
 								case "p": handlePointerCommand(thisTag, thisContent); break;
 								case "r": await handleRepeatingAttributeCommands(thisTag, thisContent, cardParameters); break;
 								case "s": handleStashLines(thisTag, thisContent, cardParameters); break;
@@ -3282,7 +3283,8 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 		if (!line) {
 			return "/Error - No Line Content Specified";
 		}
-		const divider = line.match(/(?<!\\)\|/) ? line.search(/(?<!\\\\)\|/) : -1;
+		// Use the same separator rule as getLineTag: a | is a separator unless it is escaped as \\|
+		const divider = line.search(/(?<!\\\\)\|/);
 		if (divider < 0) {
 			return "/Error - No Line Content Specified";
 		}

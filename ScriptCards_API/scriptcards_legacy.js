@@ -837,7 +837,7 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 								case "d": handleDataReadCommands(thisTag); break;
 								case "e": handleEmoteCommands(thisTag, thisContent); break;
 								case "h": handleHasTableCommands(thisTag, hashTables, thisContent); break;
-								case "l": handleLoadCommands(thisTag, thisContent, cardParameters); break;
+								case "l": (thisTag.toLowerCase() === "log") ? handleConsoleLogs(thisTag, thisContent) : handleLoadCommands(thisTag, thisContent, cardParameters); break;
 								case "p": handlePointerCommand(thisTag, thisContent); break;
 								case "r": handleRepeatingAttributeCommands(thisTag, thisContent, cardParameters); break;
 								case "s": handleStashLines(thisTag, thisContent, cardParameters); break;
@@ -2092,7 +2092,8 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 		if (!line) {
 			return "/Error - No Line Content Specified";
 		}
-		if (line.match(/(?<!\\)\|/)) {
+		// Use the same separator rule as getLineTag: a | is a separator unless it is escaped as \\|
+		if (line.match(/(?<!\\\\)\|/)) {
 			return line.substring(line.search(/(?<!\\\\)\|/) + 1).replaceAll("\\\\|", "|").trim();
 		} else {
 			return "/Error - No Line Content Specified";

@@ -3,6 +3,11 @@ ScriptCards Roll20 API Script Changelog
 Ideas:
 - Immediate mode variable referencing (handing variables on the back end so translation doesn't mess with the values)
 
+v 3.0.27 (EXPERIMENTAL):
+  - Fixed a bug where a console log line (--\|text) logged "/Error - No Line Content Specified" instead of the text when the text didn't contain another | character. The escaped pipe (\\|) works as before.
+  - Added --log|text as an alternate way to write to the API console. It does the same thing as --\|text.
+  - Added storagecharacterid as an alias for the storagecharid setting. Previously, --#storagecharacterid|CharID was silently ignored (with debug on, it logged "Unable to set parameter storagecharacterid"), so saves and loads kept using the ScriptCards_Storage character.
+
 v 3.0.26 (EXPERIMENTAL):
 
    *** NOTE ***
