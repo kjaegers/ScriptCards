@@ -27,8 +27,8 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 	*/
 
 	const APINAME = "ScriptCards";
-	const APIVERSION = "3.0.27-beacon-experimental.139 EXPERIMENTAL";
-	const NUMERIC_VERSION = "300270"
+	const APIVERSION = "4.0.0";
+	const NUMERIC_VERSION = "400000"
 	const APIAUTHOR = "Kurt Jaegers";
 	const debugMode = false;
 
@@ -1441,7 +1441,12 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 
 			if (apiCmdText.startsWith("!sc-reentrant ")) {
 				var resumeString = msg.content.substring(14);
-				resumeArgs = resumeString.split("-|-");
+				// Split only at the first -|- (after the stash id). The reentry value can itself contain -|-,
+				// for example a payload ending in "-" followed by "|" and a token id (token ids start with "-").
+				var reentrySeparator = resumeString.indexOf("-|-");
+				resumeArgs = reentrySeparator >= 0
+					? [resumeString.substring(0, reentrySeparator), resumeString.substring(reentrySeparator + 3)]
+					: [resumeString];
 				if (scriptCardsStashedScripts[resumeArgs[0]]) {
 					isResume = true;
 					isReentrant = true;
@@ -11433,12 +11438,15 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 		let canonicalField = beaconOwnPropertyKey(row.record, requestedField);
 		let sampleValue = canonicalField === undefined ? undefined : row.record[canonicalField];
 		if (canonicalField === undefined) {
-			const translatedLookup = `${state.sectionName}_${row.selector}_${requestedField}`;
+			const translatedSelector = await resolveBeaconRepeatingProjectedSelector(state, row, false);
 			let translatedValue;
-			try {
-				translatedValue = await readBeaconSheetItem(state.characterId, translatedLookup, "current");
-			} catch (error) {
-				translatedValue = undefined;
+			if (translatedSelector) {
+				const translatedLookup = `${state.sectionName}_${translatedSelector}_${requestedField}`;
+				try {
+					translatedValue = await readBeaconSheetItem(state.characterId, translatedLookup, "current");
+				} catch (error) {
+					translatedValue = undefined;
+				}
 			}
 			if (!beaconLookupIsUnresolved(translatedValue)) {
 				const matchingFields = Object.entries(row.record || {})
@@ -11460,16 +11468,19 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 				const candidateRow = state.rows[candidateIndex];
 				let candidateField = beaconOwnPropertyKey(candidateRow.record, requestedField);
 				if (candidateField === undefined) {
-					const candidateLookup = `${state.sectionName}_${candidateRow.selector}_${requestedField}`;
+					const candidateSelector = await resolveBeaconRepeatingProjectedSelector(state, candidateRow, false);
 					let candidateTranslatedValue;
-					try {
-						candidateTranslatedValue = await readBeaconSheetItem(
-							state.characterId,
-							candidateLookup,
-							"current"
-						);
-					} catch (error) {
-						candidateTranslatedValue = undefined;
+					if (candidateSelector) {
+						const candidateLookup = `${state.sectionName}_${candidateSelector}_${requestedField}`;
+						try {
+							candidateTranslatedValue = await readBeaconSheetItem(
+								state.characterId,
+								candidateLookup,
+								"current"
+							);
+						} catch (error) {
+							candidateTranslatedValue = undefined;
+						}
 					}
 					if (!beaconLookupIsUnresolved(candidateTranslatedValue)) {
 						const candidateMatches = Object.entries(candidateRow.record || {})
@@ -11543,8 +11554,105 @@ const ScriptCards = (async () => { // eslint-disable-line no-unused-vars
 		};
 	}
 
+	function normalizeBeaconProjectedRowId(value) {
+		if (value === undefined || value === null || !beaconPrimitive(value)) {
+			return "";
+		}
+		return String(value).trim().replace(/^-+/, "").toLowerCase();
+	}
+
+	function beaconRepeatingRowIdentityKeys(row) {
+		const keys = new Set();
+		const add = (value) => {
+			const key = normalizeBeaconProjectedRowId(value);
+			if (key) {
+				keys.add(key);
+			}
+		};
+		add(row.id);
+		add(beaconRecordStableIdentity(row.record));
+		for (const identity of beaconEntryRawIdentities({ record: row.record, rootName: row.rootName, path: row.path })) {
+			add(identity);
+		}
+		return keys;
+	}
+
+	// Rows inferred from canonical records are numbered in ScriptCards' own display
+	// order, which need not match the sheet's native repeating projection. Read the
+	// sheet's own "$N_id" values once per card and section, so projected reads use
+	// the sheet position of the same record. When the sheet exposes no ids, or none
+	// of them match a row, positional selectors are kept (previous behavior).
+	async function buildBeaconRepeatingProjectedSelectorIndex(state, debug) {
+		const bySheetId = new Map();
+		const maximumRows = 1000;
+		for (let position = 0; position < maximumRows; position++) {
+			const selector = `$${position}`;
+			const lookupName = `${state.sectionName}_${selector}_id`;
+			let sheetId;
+			addBeaconPerformanceStat("repeatingFieldSdkCalls");
+			try {
+				sheetId = await readBeaconSheetItem(state.characterId, lookupName, "current");
+			} catch (error) {
+				if (debug) {
+					log(`ScriptCards Beacon repeating: ${lookupName} ended selector mapping: ${error.message}`);
+				}
+				break;
+			}
+			if (beaconLookupIsUnresolved(sheetId) || String(sheetId).trim() === "") {
+				break;
+			}
+			const key = normalizeBeaconProjectedRowId(sheetId);
+			if (key && !bySheetId.has(key)) {
+				bySheetId.set(key, selector);
+			}
+		}
+
+		const selectorsByRow = new Map();
+		for (const row of state.rows) {
+			for (const key of beaconRepeatingRowIdentityKeys(row)) {
+				if (bySheetId.has(key)) {
+					selectorsByRow.set(row, bySheetId.get(key));
+					break;
+				}
+			}
+		}
+		const available = selectorsByRow.size > 0;
+		if (debug) {
+			log(
+				`ScriptCards Beacon repeating: ${state.sectionName} sheet projection exposed ${bySheetId.size} row id(s); ` +
+				`${selectorsByRow.size} of ${state.rows.length} row(s) mapped to sheet positions` +
+				(available ? "." : "; keeping ScriptCards positions.")
+			);
+		}
+		return { available, selectorsByRow };
+	}
+
+	// Returns the sheet selector ($N) for projected reads of this row, or undefined
+	// when the sheet projection does not contain the row.
+	async function resolveBeaconRepeatingProjectedSelector(state, row, debug) {
+		if (!row || !row.canonicalSectionInference) {
+			return row ? row.selector : undefined;
+		}
+		if (!state.projectedSelectorIndex) {
+			if (!state.projectedSelectorIndexPromise) {
+				state.projectedSelectorIndexPromise = buildBeaconRepeatingProjectedSelectorIndex(state, debug);
+			}
+			state.projectedSelectorIndex = await state.projectedSelectorIndexPromise;
+		}
+		const index = state.projectedSelectorIndex;
+		if (!index.available) {
+			return row.selector;
+		}
+		return index.selectorsByRow.get(row);
+	}
+
 	async function readBeaconRepeatingProjectedField(state, row, fieldName, operation, debug) {
-		const lookupName = `${state.sectionName}_${row.selector}_${fieldName}`;
+		const selector = await resolveBeaconRepeatingProjectedSelector(state, row, debug);
+		if (!selector) {
+			addBeaconPerformanceStat("repeatingCanonicalFallbacks");
+			return getBeaconRepeatingCanonicalField(row.record, fieldName, operation, state.sectionName);
+		}
+		const lookupName = `${state.sectionName}_${selector}_${fieldName}`;
 		addBeaconPerformanceStat("repeatingFieldSdkCalls");
 		let value;
 		try {

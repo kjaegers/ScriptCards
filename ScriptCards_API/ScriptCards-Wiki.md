@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **API Script Author** | Kurt J. |
-| **Documented Version** | 3.0.27 (experimental Beacon build) |
+| **Documented Version** | 4.0.0 |
 | **Dependencies** | None |
 | **Conflicts** | None |
 | **GitHub Repository** | https://github.com/kjaegers/ScriptCards/ |
@@ -64,7 +64,7 @@ The usual result is a formatted **card** in the chat window. Attack rolls, spell
 
 Key characteristics:
 
-- **System neutral.** ScriptCards contains no game-system-specific logic. The community has built extensive libraries and examples for D&D 5E (2014), and support for Roll20's newer "Beacon" sheets (including D&D 2024) is under active development.
+- **System neutral.** ScriptCards contains no game-system-specific logic. The community has built extensive libraries and examples for D&D 5E (2014), and ScriptCards can also read and write Roll20's newer "Beacon" sheets, including D&D 2024 (see [Beacon Sheet Support](#beacon-sheet-support-dd-2024-and-other-new-sheets)).
 - **Its own dice engine.** ScriptCards rolls dice with its own parser so that roll results can be stored in variables and reused in later lines. It does **not** process Roll20 inline rolls (`[[ ]]`) as rolls (see [Inline rolls](#roll20-inline-rolls)).
 - **The successor to PowerCards.** ScriptCards fixes many structural limitations of PowerCards. The two scripts can coexist in the same game.
 - **Infinite-loop protection.** Execution stops after 40,000 executed lines by default (configurable with [`--#executionlimit`](#card-settings-reference---)).
@@ -93,7 +93,7 @@ Several features are switched on by creating specially named objects in your gam
 
 ### Beacon (D&D 2024) sheets
 
-Reading and writing Beacon-based character sheets requires a sandbox that exposes Roll20's Beacon sheet functions (the **Experimental** sandbox at the time of writing), and the setting `--#beaconsheet|1` in your script. See [Beacon Sheet Support](#beacon-sheet-support-dd-2024-and-other-new-sheets).
+Reading and writing Beacon-based character sheets requires the setting `--#beaconsheet|1` in your script. The Beacon sheet functions are available in Roll20's default sandbox (Sandbox 1.5). See [Beacon Sheet Support](#beacon-sheet-support-dd-2024-and-other-new-sheets).
 
 ---
 
@@ -1393,6 +1393,8 @@ A reentrant script can be **re-entered at a label** by clicking an `[rbutton]`, 
 3. End each pass with `--X|`. This saves the script's state (variables, arrays, hash tables, settings, pointers, repeating-section position) under the reentrant name.
 4. When a button is clicked, the script runs again starting at `--:Label|`, with `Value` in `[&reentryval]` (case sensitive). Output from earlier passes is cleared, so each pass produces a new card. The `SendingPlayer...` variables describe whoever clicked.
 
+`[&reentryval]` holds only the text between the first `;` and the next `;`, so encode any semicolons in `Value`. `Value` can contain anything else, including `|` and target token IDs such as `Name|@{target|token_id}`. (Before 4.0.0, a value ending in `-` followed by `|` and a token ID was cut short.)
+
 ```
 !script {{
   --#reentrant|MagicShop-[&SendingPlayerID]
@@ -2269,50 +2271,94 @@ Notes:
 
 ## Beacon Sheet Support (D&D 2024 and other new sheets)
 
-"Beacon" is Roll20's newer character-sheet framework, used by the D&D 2024 sheet and a number of community sheets. Beacon sheets store data as nested structures rather than flat attributes, and many values are computed by the sheet. Beacon support is **experimental** and is evolving quickly. Version 3.0.26's expanded support is primarily the work of Timothy B.
+> **Credit:** The Beacon update and the Roll20 D&D 2024 adapter are largely the work of Timothy B.
 
-> The complete list of D&D 2024 aliases, structured paths, typed collections, value domains, and write guidance is in [`DND2024_Beacon_Sheet_Reference`](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_API/DND2024_Beacon_Sheet_Reference) in the repository. This section summarizes the concepts.
+"Beacon" is Roll20's newer character-sheet framework, used by the D&D 2024 sheet and a number of community sheets. Beacon sheets store data as nested structures rather than flat attributes, and many values are computed by the sheet. ScriptCards 4.0.0 is the first general release with Beacon support.
+
+> This section covers everything most scripts need. The complete location-by-location listing for the D&D 2024 sheet, with a value domain and write route for every alias, path, and record field (plus the internal Builder and raw record indexes), is in [`DND2024_Beacon_Sheet_Reference`](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_API/DND2024_Beacon_Sheet_Reference) in the repository.
 
 ### Enabling
 
-- Use a sandbox that exposes Roll20's Beacon sheet functions (the **Experimental** sandbox at the time of writing).
+- Beacon sheet functions are available in Roll20's default sandbox (Sandbox 1.5, previously called the Experimental sandbox). No special sandbox selection is needed.
 - Put `--#beaconsheet|1` near the top of the script. With it on, attribute reads and writes, repeating-section statements, and the repeating-section functions are routed through the Beacon adapter. Without it, ScriptCards behaves exactly as it does for classic sheets.
+
+### How Beacon support works
+
+You don't need these details to write scripts. They explain why some lookups are fast and others slow, and why some writes are refused.
+
+**Two levels of support.**
+
+- **Any Beacon sheet** gets the generic support. You can read values by name through Roll20's own sheet-item lookup, and drill into the sheet's stored data with `->` paths. ScriptCards also groups any record that declares a type (an action, a spell, a speed, and so on) into a [typed collection](#typed-collections). It does this by reading the data itself, without knowing the sheet's layout in advance.
+- **The D&D 2024 sheet** (`dnd2024byroll20`) also gets a dedicated adapter. The adapter knows that sheet's layout. It supplies the classic 5E attribute names as [aliases](#dd-2024-direct-aliases) (`hp`, `strength_mod`, `npc_ac`, `npc_acrobatics_flag`, and others), works out values such as proficiency bonus, initiative, and spell slot totals, and provides the classic repeating sections. Other Beacon sheets don't get these aliases unless someone writes an adapter for them.
+
+**Reading: local data first, Roll20 lookups last.** When a script references a character, ScriptCards loads that character's sheet data once and indexes it. It answers everything it can from that copy: aliases, `->` paths, typed collections, ability scores and modifiers, and proficiency flags. These reads are fast. If the copy shows that a value doesn't exist, ScriptCards treats it as missing straight away and makes no further lookups. Only names it can't answer locally go to Roll20's native lookup, which is much slower. After that it tries a classic attribute with that name, and finally a custom `user.<name>` field (see the [lookup order](#reading-values)).
+
+**Caching.** Within a single script run, results are cached, and the same value requested twice is fetched once. A few lines of the script are scanned ahead so slow lookups can start early. Every write clears the cached data for that character, so later lines in the script see the new value. Nothing is cached between script runs. See [Performance](#performance).
+
+**Writing.**
+
+- `--!c` changes values that **already exist** on the sheet. It won't create a new field. Create custom fields with `--!a` and a `user.` name instead.
+- `+=` and `-=` are applied to the value currently on the sheet.
+- Writes to a `->` path update that one part of the sheet's stored data. ScriptCards then checks that the change was saved before going on, and reports an error if it wasn't.
+- `name`, `bio`, `avatar`, and the other character object properties are still set on the character itself, not on the sheet.
+- Computed values are read-only.
+
+**Repeating sections.** Beacon sheets don't have true repeating sections. For the D&D 2024 sheet, ScriptCards rebuilds sections such as `repeating_spell-3` or `repeating_npcaction` from the sheet's records, in the order the sheet displays them, using the classic field names. A field such as `spellname` is a view of the underlying spell record, so to change it you change that record. See [Repeating sections on Beacon sheets](#repeating-sections-on-beacon-sheets).
 
 ### Migrating from `b-` / `c-` prefixes
 
-Earlier versions used `b-` or `c-` prefixes for Beacon fields. **These prefixes have been removed.** Writes that use them are rejected with a migration error. Add `--#beaconsheet|1` and drop the prefix:
+Pre-release Beacon builds used `b-` or `c-` prefixes for Beacon fields. **These prefixes have been removed** and are not kept as aliases. Writes that use them are rejected with a migration error. Add `--#beaconsheet|1` and drop the prefix:
 
 | Old | Current |
 |---|---|
 | `[*S:b-hp]`, `[*S:c-hp]` | `[*S:hp]` |
+| `[*T:b-npc_ac]` | `[*T:npc_ac]` |
+| `[*[&CharID]:b-strength_mod]` | `[*[&CharID]:strength_mod]` |
 | `[*S:b-sheet->hitpoints->currentHP]` | `[*S:sheet->hitpoints->currentHP]` |
+| `[*S:b-store->hitpoints->currentHP]` | `[*S:store->hitpoints->currentHP]` |
+| `[*S:b-actions->0->name]` | `[*S:actions->0->name]` |
 | `--!c:[&CharID]\|c-hp:10` | `--!c:[&CharID]\|hp:10` |
+| `--!c:[&CharID]\|b-sheet->npc->challengeRating:5` | `--!c:[&CharID]\|sheet->npc->challengeRating:5` |
+
+Search existing scripts for `b-`, `c-`, `b-sheet`, and `b-store`. The token-property prefix `t-` is unrelated and still valid.
 
 ### Reading values
 
-All the usual reference forms work (`[*S:...]`, `[*T:...]`, `[*ID:...]`), and a trailing `^` reads the max value:
+All the usual reference forms work (`[*S:...]`, `[*T:...]`, `[*ID:...]`, `[*[&CharID]:...]`), and a trailing `^` reads the max value:
 
 | Location type | Example | Use it for |
 |---|---|---|
-| **Direct alias** | `[*S:hp]`, `[*S:strength_mod]`, `[*T:npc_ac]` | Individual values, especially computed ones. Many classic 5E attribute names are provided as aliases. |
-| **Structured path** | `[*S:sheet->settings->rolls->mode]` | Fixed settings and values stored in the sheet's data tree. `sheet` and `store` are equivalent roots. |
-| **Typed collection** | `[*S:actions->Dagger (Melee)->description]`, `[*S:speeds->Walk->valueFormula->flatValue]` | Fields of records such as actions, spells, items, speeds, ability scores, and conditions, written as `collection->selector->field`. The selector is a 0-based index or a unique identifying value (name, `shortID`, and so on). Matching ignores case, spaces, and punctuation. |
+| **Direct alias** | `[*S:hp]`, `[*S:strength_mod]`, `[*T:npc_ac]` | One or a few standalone values, especially computed ones such as `strength_mod`, `initiative_bonus`, or `spell_save_dc`. Many classic 5E attribute names are provided as aliases. See [D&D 2024 direct aliases](#dd-2024-direct-aliases). |
+| **Structured path** | `[*S:sheet->settings->rolls->mode]` | Fixed settings and values stored in the sheet's data tree. `sheet` and `store` are equivalent roots. See [Fixed structured locations](#fixed-structured-locations). |
+| **Typed collection** | `[*S:actions->Dagger (Melee)->description]`, `[*S:speeds->Walk->valueFormula->flatValue]` | Fields of records such as actions, spells, items, speeds, ability scores, and conditions. Best when you need several fields from the same record or want to list records. See [Typed collections](#typed-collections). |
 | **Whole collection** | `[*S:speeds]` | A comma-separated summary of every record in the collection (for example `Walk 30, Fly 60`). |
+| **Repeating compatibility field** | `[*R:spellname]` | Existing repeating-row workflows. See [Repeating sections on Beacon sheets](#repeating-sections-on-beacon-sheets). |
 
-An unprefixed name is resolved in this order: local structured or typed data and D&D 2024 compatibility aliases, then Roll20's native sheet-item lookup, then a classic attribute with that name, then a custom field `user.<name>`. `[*S:character_id]` and `[*S:character_name]` always work.
+An unprefixed name is resolved in this order:
+
+1. Local structured or typed-collection data and the D&D 2024 compatibility aliases.
+2. Roll20's native sheet-item lookup.
+3. A classic attribute with that name.
+4. A custom field `user.<name>`.
+
+`[*S:character_id]` and `[*S:character_name]` always work.
 
 ### Writing values
 
 | Statement | Writes |
 |---|---|
-| `--!c:CharID\|alias:value` | Direct aliases. |
+| `--!c:CharID\|alias:value` | Direct aliases whose write route is the alias itself (see the alias tables). |
 | `--!c:CharID\|sheet->path->leaf:value` | Structured paths. |
-| `--!c:CharID\|collection->selector->field:value` | Fields of existing typed-collection records. (Typed collections don't create records.) |
+| `--!c:CharID\|collection->selector->field:value` | Fields of existing typed-collection records. Typed collections don't create records. Use the repeating-row creation and copy commands when you need a new row. |
 | `--!c:CharID\|name:...` (and `avatar`, `bio`, `gmnotes`, `archived`, `inplayerjournals`, `controlledby`, `defaulttoken`) | Still set the character **object** properties. |
 | `--!a:CharID\|name:value` | Existing native sheet items, repeating compatibility fields (`repeating_...` or `[*R>field]`), and custom fields. |
 | `--!a:CharID\|!user.MyField:value` | Creates (with `!`) or sets a custom `user.*` field. A bare `!MyField:value` is stored as `user.MyField`. |
 
-`+=`/`-=` and the `^` (max) suffix are supported. Some values are read-only, and writing them logs an error. Check the reference's **Write using** column for each location.
+`+=`/`-=` and the `^` (max) suffix are supported. Nested writes target the current value; most D&D 2024 data is stored there, and many max values are empty.
+
+Computed values (such as `strength_mod` or `npc_ac`) are read-only. Writing one logs an error. Change the value it is calculated from instead; the alias tables below name it.
+
+Some names keep Roll20's own spelling. Copy them exactly: `aboutTabApperancesDisplayOrder`, `encumberance`, `encumberance_setting`, and `simpleproficencies`.
 
 ```
 !script {{
@@ -2326,9 +2372,475 @@ An unprefixed name is resolved in this order: local structured or typed data and
 }}
 ```
 
+### Typed collections
+
+A typed collection groups all the Beacon records of one kind, such as `actions`, `spells`, or `speeds`. A path into a collection has three parts:
+
+```
+collection->selector->field
+```
+
+- **Collection** is the kind of record (see the [collection list](#typed-collection-list)).
+- **Selector** chooses one record. It can be a 0-based index (`actions->0`) or a unique identifying value stored on the record: its `name`, `shortID`, or UUID, or a collection-specific identity such as the ability name, movement mode, or skill name.
+- **Field** is the value to read or write. Nested fields continue with `->`, for example `valueFormula->flatValue`.
+
+Selector matching ignores capitalization, spaces, and punctuation, but must match **exactly one** record; an ambiguous selector returns `undefined`. A selector made only of digits is always an index. Indexes change when records are added, removed, or reordered, so reusable scripts should select by a unique name or `shortID`.
+
+```
+[*S:actions->0->name]
+[*S:actions->Dagger (Melee)->description]
+[*S:abilityscores->Strength->valueFormula->flatValue]
+[*[&CharID]:actions-><shortID>->name]
+--!c:[&CharID]|actions-><shortID>->actionType:Bonus Action
+--!c:[&CharID]|speeds->Walk->valueFormula->flatValue:30
+```
+
+(Replace `<shortID>` with the record's real `shortID`.)
+
+**Reading a whole collection.** `[*S:speeds]` returns one string (not an array) with the records separated by `", "`. Each entry is the record's name, followed by its main value when it has one, for example `Walk 30, Fly 60`. The `speeds` summary (and the `speed` and `npc_speed` aliases, which return the same summary) lists only the movement modes `Walk`, `Burrow`, `Climb`, `Fly`, `Fly (Hover)`, and `Swim`. It leaves out helper records such as condition modifiers with `speed = All`, which can still be read with an explicit selector.
+
+**Replaced records.** Some features that improve with level (spell slots, for example) leave the earlier record on the sheet and mark it as replaced by the newer one (its `overwrittenBy` field names the replacement). ScriptCards skips a replaced record when selecting, listing, or summarizing a collection, as long as the replacement is present and enabled. Replaced values are alternatives, never to be added together. The raw record is still visible at `sheet->integrants->integrants->[record-key]` for diagnostics.
+
+#### Typed collection list
+
+| Collection | Records | Common fields | Notes |
+|---|---|---|---|
+| `abilityscores` | The six ability scores (selectors `Strength` ... `Charisma`) | `ability`, `calculation`, `valueFormula->flatValue` | Use the `strength` ... `charisma` aliases for ordinary changes. `calculation` is `Set Base`, `Modify`, or `Minimum`. |
+| `actions` | Non-attack Actions, Bonus Actions, Reactions, Free Actions | `actionType`, `description`, `name`, `shortID` | `actionType`: `Action`, `Bonus Action`, `Free Action`, `Reaction`, `Legendary`, `Mythic`. |
+| `armorclasses` | Components of Armor Class | `calculation`, `defaultAbility`, `valueFormula->flatValue` | Use `ac` for ordinary changes. |
+| `attacks` | Attack definitions | `actionType`, `attack->type`, `attack->bonus`, `range`, `save->saveAbility`, `save->onFail`, `save->onSucceed`, `description` | `attack->type`: `Melee`, `Ranged`, `Spell Attack`, `Spell Save`, `Attack Save`. Damage is in linked `damages` records. |
+| `attunements` | Item attunement state | `_attuned`, `requireEquip`, `parentID` | `_attuned`: `true` = attuned. |
+| `backgrounds` | The character's background | `description`, `childIDs` | |
+| `classes` | Each class | `name`, `childIDs`, `sourceID` | |
+| `classlevels` | Class levels | `classID`, `level`, `totalLevel`, `subClassID` | `level`, `base_level`, and `pb` are calculated from `totalLevel`. |
+| `conditions` | Built-in and custom conditions | `_active`, `description` | `_active` is the on/off toggle (see [below](#booleans-_active-and-_enabled)). |
+| `currencies` | `Copper`, `Silver`, `Electrum`, `Gold`, `Platinum` | `value`, `conversion->target`, `conversion->amountOfTarget` | Use `cp`, `sp`, `ep`, `gp`, `pp` for ordinary changes. |
+| `damages` | Damage instances of attacks and spells | `_diceCount`, `diceSize`, `_bonus`, `ability`, `damageType`, `overrideCrit`, `critDiceSize` | `ability`: `auto`, `none`, or an ability name. `damageType`: `Acid`, `Bludgeoning`, `Cold`, `Fire`, `Force`, `Lightning`, `Necrotic`, `Piercing`, `Poison`, `Psychic`, `Radiant`, `Slashing`, `Thunder`. |
+| `defenses` | Resistances, immunities, vulnerabilities, condition immunities | `defense`, `damage`, `condition` | `defense`: `Resistance`, `Immunity`, `Vulnerability`. |
+| `effects` | Live effects created by spells, features, or items (for example `Shield`) | `_active`, `description`, `parentID`, `childIDs` | Content-dependent. See [Discovering content records](#discovering-content-records). |
+| `exhaustions` | The `Exhaustion` record | `value` | `0`-`6`. |
+| `features` | Class, subclass, species, feat, and other features | `description`, `relations`, `arrayPosition` | Content-dependent. |
+| `healings` | Healing instances of spells and features | `_diceCount`, `diceSize`, `ability`, `isTemp` | `isTemp`: `true` = grants temporary HP. |
+| `hitdices` | Hit Dice per class | `dieCount`, `dieSize`, `ability`, `recovery` | Use `hit_dice` for ordinary changes. |
+| `hitpoints` | Components of maximum and temporary HP | `hitpointType`, `calculation`, `isFixed`, `isTemp`, `valueFormula->flatValue` | Use `hp` and `hp_max` for ordinary changes. |
+| `items` | Inventory items | `quantity`, `weight`, `cost`, `rarity`, `equipData->equipped`, `weaponData->category`, `armorData->category`, `properties` | `equipData->equipped`: `true` = equipped. `armorData->category`: `Light`, `Medium`, `Heavy`. `rarity`: `Common` ... `Artifact`. |
+| `languages` | Known languages | `name`, `_enabled` | |
+| `modifiers` | Modifiers applied to other values | `modifications`, `relations` | Use these to see why a final value changed. |
+| `preparedspellslots` | Prepared-spell capacity inputs | `calculation`, `valueFormula->flatValue` | |
+| `proficiencies` | Skill, save, tool, weapon, and armor proficiencies | `category`, `proficiency`, `proficiencyLevel`, `rollAbility` | `category`: `Skill`, `Saving Throw`, `Tool`, and others. `proficiencyLevel`: `Proficient`, `Expertise` (also recognized: `Not Proficient`/`None`/`Untrained`, `Half`/`0.5`, `Double`/`2`). |
+| `resources` | Class and other limited-use resources | `value`, `maxValueFormula->flatValue`, `recoveryRate->Long Rest->type`, `recoveryRate->Short Rest->type` | Change `value` for current uses. |
+| `restdisplays` | Text shown by the rest interface | `description`, `restType` | Normally read only. |
+| `rollbonuses` | Roll bonuses, Advantage and Disadvantage | `bonusCategory`, `bonusName`, `bonusDetails`, `bonusValue`, `parentID` | See [Per-roll Advantage and Disadvantage](#per-roll-advantage-and-disadvantage). |
+| `senses` | `Blindsight`, `Darkvision`, `Tremorsense`, `Truesight`, and custom senses | `valueFormula->flatValue`, `ignoreValue`, `calculation` | |
+| `sizes` | Creature size | `sizeValue` | Use the `size` alias for ordinary changes. |
+| `skills` | The 18 standard skills and custom skills | `ability`, `custom`, `showAsPassive` | To change proficiency, use `proficiencies`, not `skills`. |
+| `species` | The character's species | `description`, `preventSubspecies` | |
+| `speeds` | Movement modes (`Walk`, `Burrow`, `Climb`, `Fly`, `Fly (Hover)`, `Swim`) | `speed`, `calculation`, `valueFormula->flatValue` | `calculation`: `Set Base` or `Set Value`. |
+| `spells` | Spells | `_prepared`, `alwaysPrepared`, `level`, `school`, `castingTime`, `range`, `duration`, `concentration`, `ritual`, `components->verbal`/`somatic`/`material`, `components->materialDescription`, `description`, `upcastText` | `level` `0`-`9` (`0` = cantrip). `_prepared`: `true` = prepared. |
+| `spellcastings` | Spellcasting profiles (class, Pact Magic, species) | `ability`, `spellcastingAbility`, `casterType` | See [Spell slots and spellcasting](#spell-slots-and-spellcasting). |
+| `spellslots` | Normal and Pact slot entitlement | `_slotType`, `spellLevel`, `calculation`, `valueFormula->flatValue`, `overwrittenBy` | `_slotType`: `normal` or `Pact`. |
+| `subclasses` | Each subclass | `name`, `parentID`, `sourceID` | On a multiclass character, match a subclass to its class through `parentID`; the class and subclass lists don't share positions. |
+| `upcastings` | Higher-level scaling rules for spells, attacks, damage, and healing | `mode`, `startingLevel`, `level`, `changeMode`, `target`, `value` | |
+| `weaponmasteries` | `Cleave`, `Graze`, `Nick`, `Push`, `Sap`, `Slow`, `Topple`, `Vex` | `active`, `applies`, `defaultItems`, `description` | `active` is the user-facing toggle. `applies`: `On Hit` or `On Miss`. |
+| `weaponmasteryknowns` | Weapons chosen for mastery | `known`, `childIDs` | |
+| `weaponmasteryslots` | Number of masteries the character can know | `calculation`, `valueFormula->flatValue` | |
+| `weaponmasterychanges` | Feature that allows changing masteries | `name`, `parentID` | |
+
+Every record also has the identity fields `name`, `shortID`, and `_enabled`, and most have `parentID` and `childIDs`, which link related records (for example an Attack to its Damage records). Treat `shortID`, IDs, and links as read-only: don't invent or change them.
+
+#### Selectors for built-in records
+
+These collections contain a fixed set of sheet-defined records, so you can select them by name:
+
+| Collection | Selectors |
+|---|---|
+| `abilityscores` | `Strength`, `Dexterity`, `Constitution`, `Intelligence`, `Wisdom`, `Charisma` |
+| `conditions` | `Blinded`, `Charmed`, `Deafened`, `Frightened`, `Grappled`, `Incapacitated`, `Invisible`, `Paralyzed`, `Petrified`, `Poisoned`, `Prone`, `Restrained`, `Stunned`, `Unconscious` (spells and custom content can add more) |
+| `currencies` | `Copper`, `Silver`, `Electrum`, `Gold`, `Platinum` |
+| `exhaustions` | `Exhaustion` |
+| `skills`, `proficiencies` (skill proficiency) | `Acrobatics`, `Animal Handling`, `Arcana`, `Athletics`, `Deception`, `History`, `Insight`, `Intimidation`, `Investigation`, `Medicine`, `Nature`, `Perception`, `Performance`, `Persuasion`, `Religion`, `Sleight of Hand`, `Stealth`, `Survival` |
+| `proficiencies` (saving throw proficiency) | `Strength`, `Dexterity`, `Constitution`, `Intelligence`, `Wisdom`, `Charisma` |
+| `languages` | `Common`, `Common Sign Language`, `Draconic`, `Dwarvish`, `Elvish`, `Giant`, `Gnomish`, `Goblin`, `Halfling`, `Orc`, `Abyssal`, `Celestial`, `Deep Speech`, `Druidic`, `Infernal`, `Primordial`, `Sylvan`, `Thieves' Cant`, `Undercommon` |
+| `senses` | `Blindsight`, `Darkvision`, `Tremorsense`, `Truesight` |
+| `sizes` | `Tiny`, `Small`, `Medium`, `Large`, `Huge`, `Gargantuan` |
+| `speeds` | `Walk`, `Burrow`, `Climb`, `Fly`, `Fly (Hover)`, `Swim` |
+| `weaponmasteries` | `Cleave`, `Graze`, `Nick`, `Push`, `Sap`, `Slow`, `Topple`, `Vex` |
+
+Other collections (spells, items, actions, attacks, features, resources, and so on) hold character-specific records. Select those by unique name, `shortID`, or index.
+
+### Booleans, `_active`, and `_enabled`
+
+Boolean fields store `true` or `false`. When writing, ScriptCards also accepts `1`/`0`, `yes`/`no`, and `on`/`off`.
+
+Two boolean fields appear on many records and are easy to confuse:
+
+| Field | Meaning |
+|---|---|
+| `_active` | On a Condition: whether the condition is currently applied. **This is the condition toggle.** |
+| `_enabled` | Whether the record takes part in the character at all. It is **not** a condition or effect toggle. |
+
+```
+--!c:[&CharID]|conditions->Poisoned->_active:true
+```
+
+Writing `_active` is enough; the sheet recalculates everything that depends on it. For example, setting `conditions->Mage Armor->_active` to `true` changes the sheet's AC from 11 to 14, and `false` changes it back. Don't edit a condition's child records to turn it on or off.
+
+Other user-facing toggles: `spells->[spell]->_prepared`, `items->[item]->equipData->equipped`, `attunements->[item]->_attuned`, and `weaponmasteries->[mastery]->active`. An Effect record's `_active` is readable, but it hasn't been confirmed as a toggle you can safely write.
+
+### Sheet settings and toggles
+
+| Setting | ScriptCards location | Values |
+|---|---|---|
+| Global d20 roll mode | `sheet->settings->rolls->mode` | `Automatic`, `Advantage`, `Disadvantage`. Sheet-wide; per-roll Advantage is separate (see [below](#per-roll-advantage-and-disadvantage)). The aliases `initiative_style`, `advantagetoggle`, `d20`, and `rtype` read this setting; despite its name, `initiative_style` isn't initiative-only. |
+| Roll privacy | `sheet->settings->rolls->privacy` | `public`, `gm` (whisper to GM). Read by the `wtype` and `whispertoggle` aliases. |
+| Roll damage with attacks | `sheet->settings->rollDamageAutomatic` | `true`, `false`. Read by the `dtype` alias. |
+| Sheet layout | `sheet->settings->layoutState` | `Compact`, `Standard` (observed values) |
+| Encumbrance mode | `sheet->settings->encumbranceType` | `Normal`, `Variant` (observed values). `Variant` adds a temporary Speed record named `Encumbered` (`_id` `encumbrance-speed-reduction`, `speed = All`, `-10`) that disappears when set back to `Normal`. |
+| Dexterity initiative tiebreaker | `sheet->settings->addDexTiebreaker` | `true`, `false` |
+| Sync conditions with token markers | `sheet->settings->useConditionTokenSync` | `true`, `false` |
+| Inspiration | `sheet->inspiration->isInspired` | `true`, `false` (or use the `inspiration` alias) |
+| Exhaustion level | `exhaustions->Exhaustion->value` | `0`-`6` |
+| Rules version | `sheet->settings->newRules` | `true` = newer rules, `false` = older rules |
+| Hide combat hints | `sheet->settings->hideCombatHints` | `true`, `false` |
+| Ignore coin weight | `sheet->settings->ignoreCoinWeight` | `true`, `false` |
+| Show all critical details | `sheet->settings->showAllCrits` | `true`, `false` |
+| Show prepared spells | `sheet->settings->showPreparedSpells` | `true`, `false` |
+| Show only prepared spells | `sheet->spells->generalSpellSettings->showPreparedSpellsOnly` | `true`, `false` |
+| "Show Additional Controls" (spells) | `sheet->spells->generalSpellSettings->showPreparedBar` | `true`, `false` |
+| Open spell details fullscreen | `sheet->spells->generalSpellSettings->defaultToFullscreen` | `true`, `false` |
+| Use a slot when casting | `sheet->spellSlots->useSpellSlotOnCast` | `true`, `false` |
+| Slot behavior for always-prepared spells | `sheet->spells->generalSpellSettings->useSlotAlwaysPrepared` | `true`, `false` |
+| Default slot behavior | `sheet->spells->generalSpellSettings->useSlotDefault` | `true`, `false` |
+| Incremental quantity editing | `sheet->inventory->incrementalQuantityEditing` | `true`, `false` |
+| Long rest options | `sheet->rest->longRestModalData->` `dawnResources`, `recoverExhaustion`, `resetHpMax`, `spellManagement` | `true`, `false` |
+| Short rest options | `sheet->rest->shortRestModalData->` `autoApplyHealing`, `dawnResources`, `resetHpMax` | `true`, `false` |
+| Shop sheet | `sheet->shop->isLocked`, `sheet->shop->sheetToSheetEnabled` | `true`, `false` |
+
+### Per-roll Advantage and Disadvantage
+
+The global roll mode doesn't record Advantage or Disadvantage on a single skill, save, attack, or check. Those come from **Roll Bonus** records in the `rollbonuses` collection:
+
+| Field | Meaning |
+|---|---|
+| `name` | Record name, such as `Stealth Disadvantage`, `Prone`, or `Invisible`. Content-dependent. |
+| `bonusCategory` | List of roll categories it applies to. Observed: `Skills`, `Ability Checks`, `Attacks`, `Saving Throws`, `Spell Attack`, `Spell Save`, `Spellcasting`. |
+| `bonusName` | List of specific targets within the category (for example `Stealth`). Empty means the whole category. |
+| `bonusDetails` | `Keep Highest` = Advantage; `Keep Lowest` = Disadvantage; `Modifier` = add `bonusValue`. |
+| `bonusValue` | Number added when `bonusDetails` is `Modifier`. |
+| `parentID` | The record (item, condition, effect, feature) that supplies the bonus. |
+
+A Roll Bonus applies only while its source applies, and its `_enabled` is often still `true` when the source doesn't. Check the source through `parentID`. For an item, check `items->[item]->equipData->equipped`; for a condition, check `conditions->[name]->_active`. For example, heavy armor creates `rollbonuses->Stealth Disadvantage` (`bonusCategory` `["Skills"]`, `bonusName` `["Stealth"]`, `bonusDetails` `Keep Lowest`), which applies only while the armor is equipped. No single value stores the final result; the sheet combines the global mode with every applicable Roll Bonus.
+
+This script lists every Roll Bonus on the selected character, one line each, with the state of its source:
+
+```
+!script {{
+  --#beaconsheet|1
+  --#sourcetoken|[@SC_SelectedTokens(0)]
+  --#title|Roll Bonus Probe
+  --#leftsub|[*S:character_name]
+
+  --%Index|0;99;1
+    --&RecordName|[*S:rollbonuses->[&Index]->name]
+    --?"[&RecordName]" -eq "undefined"|%!
+
+    --&Category1|[*S:rollbonuses->[&Index]->bonusCategory->0]
+    --&Category2|[*S:rollbonuses->[&Index]->bonusCategory->1]
+    --&Category|[&Category1]
+    --?"[&Category2]" -ne "undefined" -and "[&Category2]" -ne ""|[
+      --&Category|[&Category], [&Category2]
+    --]|
+
+    --&Target1|[*S:rollbonuses->[&Index]->bonusName->0]
+    --&Target2|[*S:rollbonuses->[&Index]->bonusName->1]
+    --&Target|All in category
+    --?"[&Target1]" -ne "undefined" -and "[&Target1]" -ne ""|[
+      --&Target|[&Target1]
+    --]|
+    --?"[&Target2]" -ne "undefined" -and "[&Target2]" -ne ""|[
+      --&Target|[&Target], [&Target2]
+    --]|
+
+    --&Effect|[*S:rollbonuses->[&Index]->bonusDetails]
+    --&BonusValue|[*S:rollbonuses->[&Index]->bonusValue]
+    --?"[&Effect]" -eq "Keep Highest"|[
+      --&Effect|Advantage
+    --]|
+    --?"[&Effect]" -eq "Keep Lowest"|[
+      --&Effect|Disadvantage
+    --]|
+    --?"[&Effect]" -eq "Modifier"|[
+      --&Effect|Modifier [&BonusValue]
+    --]|
+
+    --&ParentID|[*S:rollbonuses->[&Index]->parentID]
+    --&SourceType|[*S:sheet->integrants->integrants->[&ParentID]->type]
+    --&SourceName|[*S:sheet->integrants->integrants->[&ParentID]->name]
+    --&SourceState|enabled=[*S:sheet->integrants->integrants->[&ParentID]->_enabled]
+    --?"[&SourceType]" -eq "Condition"|[
+      --&SourceState|active=[*S:sheet->integrants->integrants->[&ParentID]->_active]
+    --]|
+    --?"[&SourceType]" -eq "Item"|[
+      --&SourceState|equipped=[*S:sheet->integrants->integrants->[&ParentID]->equipData->equipped]
+    --]|
+    --?"[&SourceType]" -eq "Effect"|[
+      --&SourceState|active=[*S:sheet->integrants->integrants->[&ParentID]->_active]
+    --]|
+
+    --+|[b][&RecordName][/b] — [&Category] / [&Target] — [&Effect] — [&SourceType]: [&SourceName] ([&SourceState])
+  --%|
+}}
+```
+
+Typical output:
+
+```
+Prone — Attacks / All in category — Disadvantage — Condition: Prone (active=false)
+Stealth Disadvantage — Skills / Stealth — Disadvantage — Item: Chain Mail (equipped=true)
+```
+
+### D&D 2024 direct aliases
+
+These are the alias names you can use directly in `[*S:...]`-style references on the D&D 2024 sheet. **Write** tells you how to change the value:
+
+- **Alias**: write the alias itself with `--!c`.
+- **Path** or **Collection**: write the structured path or typed-collection field shown.
+- **Read only**: the value is calculated. Change its source, shown in the notes.
+
+In the patterns below, `<ability>` is `strength`, `dexterity`, `constitution`, `intelligence`, `wisdom`, or `charisma`; `<abbr>` is `str`, `dex`, `con`, `int`, `wis`, or `cha`; `<skill>` is a skill name in lower case with underscores (`acrobatics`, `animal_handling`, `arcana`, `athletics`, `deception`, `history`, `insight`, `intimidation`, `investigation`, `medicine`, `nature`, `perception`, `performance`, `persuasion`, `religion`, `sleight_of_hand`, `stealth`, `survival`); and `N` is a spell level `1`-`9`.
+
+#### Hit points, AC, and combat
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `hp`, `hp_temp` | Alias | Stored at `sheet->hitpoints->currentHP` and `->tempHP`. `hp` can exceed `hp_max`. |
+| `hp_max` | Alias | Maximum HP. Components are in `hitpoints`. |
+| `ac` | Alias | Armor Class. Components are in `armorclasses`. |
+| `hit_dice` | Alias | Current Hit Dice. Per-class details are in `hitdices`. |
+| `hit_dice_max`, `hitdie_final`, `hitdietype` | Collection | From `hitdices` (`hitdietype` is `hitdices->[selector]->dieSize`). |
+| `deathsave_succ1`-`3`, `deathsave_fail1`-`3` | Alias | Checkbox values (`1`/`0`). The counts (`0`-`3`) are at `sheet->hitpoints->deathSaves->successes` and `->failures`. |
+| `speed`, `npc_speed` | Alias (Walk) | **Reading** returns the `speeds` summary, such as `Walk 30, Fly 60`. **Writing** sets Walking speed. Use `speeds->[mode]->...` for other modes. |
+| `initiative_bonus`, `initmod` | Read only | For a Beacon NPC, read from `sheet->npc->initiativeModOverride` when present; otherwise calculated by the sheet. |
+| `init_tiebreaker` | Path | `sheet->settings->addDexTiebreaker`. |
+
+#### Ability scores, saves, and skills
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `<ability>` (for example `strength`) | Alias | The ability score. |
+| `<ability>_mod` | Read only | From the score. |
+| `<ability>_save_bonus`, `<ability>_save_mod` | Read only | From the score, the save proficiency, and applicable roll bonuses. |
+| `<ability>_save_prof`, `cust_<ability>_save_prof` | Collection | `proficiencies->[Ability]->proficiencyLevel`. |
+| `<ability>_base`, `<ability>_bonus`, `<ability>_flag` | Read only | From the ability-score record and modifiers. |
+| `death_save_bonus`, `death_save_mod` | Read only | From applicable `rollbonuses` / `modifiers`. |
+| `<skill>_flat`, `acrobatics_bonus` | Read only | Skill total, from the governing ability, proficiency, and modifiers. |
+| `<skill>_prof` | Collection | `proficiencies->[Skill]->proficiencyLevel`. |
+| `<skill>_type` | Collection | Proficiency multiplier as `0`, `0.5`, `1`, or `2`. Write `proficiencyLevel` instead. |
+| `passive_wisdom`, `passiveperceptionmod` | Read only | Passive Perception, from the Perception skill. |
+
+#### Level, class, and identity
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `level`, `base_level`, `pb` | Read only | From `classlevels->[selector]->totalLevel`. |
+| `level_calculations` | Read only | From the Class Level records. |
+| `class`, `class_display`, `subclass`, `cust_classname`, `custom_class` | Collection / read only | Edit the `classes`, `classlevels`, or `subclasses` records. |
+| `multiclass1`-`3`, `multiclassN_flag`, `multiclassN_lvl`, `multiclassN_subclass` | Read only | From the class, class level, and subclass records. |
+| `race`, `race_display`, `subrace` | Collection / read only | Edit the `species` record. |
+| `background` | Read only | Edit the `backgrounds` record. |
+| `character_name`, `name`, `npc_name`, `charname_output` | Read only | Rename the character with `--!c:CharID\|name:...`. |
+| `npc` | Read only | PC/NPC flag from `appState` (`sheet` = PC, `npc` = NPC). |
+| `age`, `eyes`, `faith`, `gender`, `hair`, `height`, `skin`, `weight` | Alias | |
+| `alignment` | Alias | Stored at `sheet->about->characteristics->alignment`. |
+| `size` | Alias | `Tiny`, `Small`, `Medium`, `Large`, `Huge`, `Gargantuan`. `token_size` is calculated from it. |
+| `experience` | Alias | Stored at `sheet->classLevel->currentExp`. |
+| `inspiration` | Alias | `true`/`false`. |
+| `cp`, `sp`, `ep`, `gp`, `pp` | Alias | Currency amounts. |
+
+#### Spellcasting and spell slots
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `lvlN_slots_total` | Alias | Normal (non-Pact) slot capacity for level N. |
+| `lvlN_slots_expended` | Alias | **Remaining** normal slots at level N, despite the name. Stored at `sheet->spellSlots->currentByLevel->FIRST` ... `NINTH`. |
+| `lvlN_slots_mod` | Read only | From the matching normal `spellslots` records. |
+| `cust_spellslots` | Collection | `spellslots`. |
+| `spellcasting_ability`, `spell_attack_bonus`, `spell_attack_mod`, `spell_save_dc`, `spell_dc_mod`, `caster_level` | Read only | A single sheet-wide value; on a character with several spellcasting profiles it may reflect only one. Change the `spellcastings` record's `ability`. |
+| `spell_ability`, `cust_spellcasting_ability` | Collection | Not exposed as character-level values. Use `spellcastings->[selector]->ability`. |
+
+#### Roll settings
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `initiative_style`, `advantagetoggle`, `d20`, `rtype` | Path | `sheet->settings->rolls->mode` (`Automatic`, `Advantage`, `Disadvantage`). |
+| `wtype`, `whispertoggle` | Path | `sheet->settings->rolls->privacy` (`public`, `gm`). |
+| `dtype` | Path | `sheet->settings->rollDamageAutomatic`. |
+| `encumberance`, `encumberance_setting` | Path | `sheet->settings->encumbranceType`. |
+| `simpletraits`, `simpleinventory` | Path | `sheet->settings->layoutState`. |
+| `global_attack_*`, `global_damage_*`, `global_save_*`, `global_skill_*`, `global_ac_*`, `globalsavemod`, `globalsavingthrowbonus` | Read only | Global modifier values (`_active_flag`, `_mod`, `_mod_flag`, `_rollstring`, `_name`, `_val`, `_type`, and so on), calculated from `rollbonuses` and `modifiers` records. |
+
+#### NPCs
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `npc_challenge` | Path | `sheet->npc->challengeRating` (text, for example `1/8`). |
+| `npc_xp` | Read only | From the CR. For a manual XP override, write `sheet->npc->customXP`. |
+| `npc_hpformula` | Path | `sheet->npc->rollHP` (the HP formula, not current HP). |
+| `npc_legendary_actions`, `npc_legendary_actions_desc` | Path | `sheet->npc->legendaryActionCompendiumNum` and `->legendaryActionSummary`. |
+| `npc_type` | Path | `sheet->character->creatureType`. |
+| `npc_ac` | Read only | Change `ac` or the `armorclasses` records. |
+| `npc_resistances`, `npc_immunities`, `npc_vulnerabilities`, `npc_condition_immunities` | Read only | Lists built from `defenses` records. |
+| `npc_languages`, `npc_senses` | Read only | Lists built from `languages` and `senses` records. |
+| `npc_<skill>`, `npc_<skill>_base`, `npc_<skill>_flag` | Read only | From skills, proficiencies, and ability scores. |
+| `npc_<abbr>_save`, `npc_<abbr>_save_base`, `npc_<abbr>_save_flag`, `npc_<abbr>_negative` | Read only | From ability scores and save proficiencies. |
+| `npc_name_flag`, `npc_options-flag`, `npc_saving_flag`, `npc_skills_flag`, `npcreactionsflag`, `npcspell_flag`, `npcspellcastingflag`, `npc_actype` | Read only | Compatibility flags for older scripts. |
+
+Other NPC values with no alias are at `sheet->npc->`: `acNotes`, `gear`, `habitat`, `treasure`, `mythicActionSummary`, `customXP`, and `initiativeModOverride`.
+
+#### Conditions, resources, tools, and legacy values
+
+| Aliases | Write | Notes |
+|---|---|---|
+| `exhaustion_level`, `exhaustion_1`-`6`, `exhaustion_toggle` | Read only | Write `exhaustions->Exhaustion->value` (`0`-`6`). |
+| `class_resource`, `class_resource_max`, `class_resource_name`, `other_resource`, `resource_left`, `resource_right` (each with `_max`, `_name`, `_itemid` where applicable) | Read only | Edit the matching `resources` record's `value`. |
+| `toolname`, `toolbonus`, `toolbonus_base`, `toolbonus_display`, `toolattr`, `toolattr_base`, `tool_mod`, `simpleproficencies` | Read only | From Tool `proficiencies`, ability scores, and roll bonuses. |
+| `custom_ac_base`, `custom_ac_flag`, `custom_ac_part1`, `custom_ac_part2`, `custom_ac_shield`, `armorwarningflag`, `customacwarningflag` | Collection | `armorclasses` and equipped armor in `items`. |
+| `cust_hitdietype` | Collection | `hitdices`. |
+| `pb_custom`, `pb_type`, `pbd_safe`, `prof_type` | Read only | Compatibility outputs from class level and proficiency data. |
+| `source`, `source_type` | Read only | The current record's `source`. |
+
+#### Character-specific aliases
+
+Some characters also expose aliases tied to their own features, such as `jack`, `jack_attr`, `jack_bonus`, and `jack_of_all_trades` (Jack of All Trades), `halflingluck_flag`, `arcane_fighter`, and `arcane_rogue`. These are examples, not a complete list: the names can't be predicted from a feature's display name. Treat them as read only, and use the [Feature probe](#discovering-content-records) to find the feature behind them.
+
+#### Not available
+
+These names are recognized but have no mapped Beacon value: `personality_traits`, `ideals`, `bonds`, `flaws`, `character_backstory`, `character_appearance`, `allies_and_organizations`, `features_and_traits`, `additional_feature_and_traits`, `other_proficiencies_and_languages`, `version`, and `globalmagicmod`. The storage of `carrying_capacity_mod` and `innate` hasn't been mapped yet, so they are read only. Builder and interface state (`tab`, `cancel`, `confirm`, `display_flag`, `missing_info`, `monster_confirm_flag`, `mancer_*`, `options-flag*`, `options-class-selection`, `drop_*`) is read only and isn't character data.
+
+### Fixed structured locations
+
+These paths are fixed on every D&D 2024 character. Settings are listed in [Sheet settings and toggles](#sheet-settings-and-toggles).
+
+| Area | Locations |
+|---|---|
+| Hit points | `sheet->hitpoints->currentHP`, `->tempHP`, `->deathSaves->successes` (`0`-`3`), `->deathSaves->failures` (`0`-`3`) |
+| Identity | `sheet->about->characteristics->alignment`, `->size`; `sheet->character->creatureType`, `->pronouns`; `sheet->classLevel->currentExp` |
+| Spell slots | `sheet->spellSlots->currentByLevel->FIRST` ... `NINTH` (remaining normal slots); `sheet->spellSlots->currentPactByLevel->FIRST` ... `NINTH` (remaining Pact slots) |
+| NPC | `sheet->npc->challengeRating`, `->customXP`, `->rollHP`, `->initiativeModOverride`, `->acNotes`, `->gear`, `->habitat`, `->treasure`, `->legendaryActionCompendiumNum`, `->legendaryActionSummary`, `->mythicActionSummary` |
+| Display order | `sheet->actions->actionDisplayOrder`, `->bonusActionDisplayOrder`, `->freeActionDisplayOrder`, `->reactionDisplayOrder`; `sheet->attacks->attackDisplayOrder`; `sheet->features->classFeatureDisplayOrder`, `->featsDisplayOrder`, `->otherDisplayOrder`, `->speciesTraitsDisplayOrder`; `sheet->inventory->equipmentDisplayOrder`, `->otherPossessionsDisplayOrder`; `sheet->spells->displayOrder->[level]`; `sheet->effects->effectDisplayOrder`; `sheet->weaponMasteries->masteryDisplayOrder` |
+| Bastion and shop | `sheet->bastion->bastionLevel`, `->bastionDescription`, `->bastionDefenders`; `sheet->shop->lockDC`, `->shopDescription`, `->shopOwner`, `->shopStaff`, `->shopDiscountMarkup` |
+| Root values | `appState` (`sheet` = PC, `npc` = NPC), `sheetVersion` (read only) |
+
+Display-order lists hold record keys in sheet order, and an index returns one key (for example `sheet->attacks->attackDisplayOrder->0`). A list can still contain the keys of deleted features and backgrounds, so check that each record exists before using it. Read the record itself at `sheet->integrants->integrants->[key]->field`.
+
+### Spell slots and spellcasting
+
+Normal and Pact Magic slots are tracked separately, even at the same spell level:
+
+| Need | Read or write |
+|---|---|
+| Remaining normal slots | `lvlN_slots_expended` or `sheet->spellSlots->currentByLevel->FIRST` ... `NINTH` |
+| Normal slot capacity | `lvlN_slots_total` |
+| Remaining Pact slots | `sheet->spellSlots->currentPactByLevel->FIRST` ... `NINTH` (no alias) |
+| Slot entitlement details | `spellslots` records (`_slotType` `normal` or `Pact`) |
+
+```
+--!c:[&CharID]|lvl2_slots_expended:0
+--!c:[&CharID]|sheet->spellSlots->currentPactByLevel->FIRST:1
+```
+
+A character can have several spellcasting profiles at once, for example a species, Paladin, and Warlock profile, each in its own `spellcastings` record with its own `ability`. The single values `spellcasting_ability`, `spell_attack_bonus`, `spell_attack_mod`, `spell_save_dc`, and `spell_dc_mod` may reflect only one of them, and changing another profile's `ability` may leave them unchanged. Read and write the specific record:
+
+```
+[*S:spellcastings->Paladin->ability]
+--!c:[&CharID]|spellcastings->Paladin->ability:Charisma
+```
+
+### Discovering content records
+
+Effects, features, healing, and similar records depend on the character's content, so their names can't be listed in advance. Loop over the collection by index to find them, then use the record's unique `name` or `shortID` in your real script:
+
+```
+!script {{
+  --#beaconsheet|1
+  --#sourcetoken|[@SC_SelectedTokens(0)]
+  --#title|Beacon Feature Probe
+  --#leftsub|[*S:character_name]
+
+  --%FeatureIndex|0;99;1
+    --&FeatureName|[*S:features->[&FeatureIndex]->name]
+    --?"[&FeatureName]" -eq "undefined"|%!
+    --+|[b][&FeatureIndex]: [&FeatureName][/b] (shortID [*S:features->[&FeatureIndex]->shortID])
+  --%|
+}}
+```
+
+Change `features` to `effects`, `healings`, `actions`, `attacks`, `spells`, `items`, or `resources` to list those instead. For example, after casting Shield, `[*S:effects->Shield->parentID]` points to the Shield spell record. When two records share a name, such as two `Cure Wounds Healing` records, selecting by that name returns `undefined`; use the `shortID` or index.
+
+### Calling Beacon sheet actions
+
+Typed collections give you the data; the sheet's own actions make the roll. These actions identify a row by the record's `shortID`, read from the collection (for example `[*S:attacks->Longsword->shortID]`). For spells, the row ID from a `repeating_spell-N` row works too.
+
+| Purpose | Beacon action |
+|---|---|
+| Ability check, save, skill check, or initiative | `no_relevant_action("DISPLAY LABEL")`, for example `Strength Check`, `Intelligence Saving Throw`, `Arcana Check`, `Initiative` |
+| Attack | `repeating_attack("ATTACK_SHORTID", "attack")` |
+| Attack damage only | `repeating_attack("ATTACK_SHORTID", "attack", "dmg")` |
+| Spell output (description card) | `repeating_spell-cantrip("SPELL_SHORTID", "output")` for cantrips, `repeating_spell-N("SPELL_SHORTID", "output")` for level N |
+| Bonus action (PC or NPC) | `repeating_npcbonusaction("ACTION_SHORTID", "action")` |
+| PC reaction | `repeating_npcreaction("ACTION_SHORTID", "action")` |
+| NPC action | `repeating_npcaction("ACTION_SHORTID", "action")` |
+| NPC legendary or mythic action | `repeating_npcaction-l(...)`, `repeating_npcaction-m(...)` with the Action `shortID` |
+
+To run an action, put it in a [`[sheetbutton]`](#buttons) with the character ID as the second part. ScriptCards turns the button into the ability call `~CharID|action`. Write the quotes inside the action as `&quot;` so they don't break the button:
+
+```
+--&AttackID|[*S:attacks->Longsword->shortID]
+--+|[sheetbutton]Attack::[&CharID]::repeating_attack(&quot;[&AttackID]&quot;,&quot;attack&quot;)[/sheetbutton]
+--+|[sheetbutton]Shield::[&CharID]::repeating_spell-1(&quot;[&SpellRowID]&quot;,&quot;output&quot;)[/sheetbutton]
+```
+
+A spell that makes an attack roll has its own Attack record, whose `parentID` is the spell's record key. To roll the spell's attack, find the `attacks` record with that `parentID` and use its `shortID` with `repeating_attack`.
+
+For a complete working example, see [`Spellbook_v3_Beacon_fork.scard`](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_Examples/beacon_examples/Spellbook_v3_Beacon_fork.scard), which lists a character's spells from the Beacon repeating sections, tracks prepared spells, and builds cast and attack buttons this way.
+
 ### Repeating sections on Beacon sheets
 
-With `--#beaconsheet|1`, the `--R` statements, `[*R:...]`/`[*R>...]` references, `array;fromrepeatingsection`/`fullrepeatingsection`, `hash;fromrepeatingsection`/`fromrepeatingrow`, `repeatingrow;copybyindex`/`copybyfieldmatch`, and `--!or` all work through the Beacon adapter, using the compatibility section and field names (for example `repeating_spell-1` and `spellname`). `[*R>field]` returns a path that `--!a` can write to. `repeatingrow;copyfromdatagrid` is not supported on Beacon sheets.
+With `--#beaconsheet|1`, the `--R` statements, `[*R:...]`/`[*R>...]` references, `array;fromrepeatingsection`/`fullrepeatingsection`, `hash;fromrepeatingsection`/`fromrepeatingrow`, `repeatingrow;copybyindex`/`copybyfieldmatch`, and `--!or` all work through the Beacon adapter, using the classic section and field names. `[*R>field]` returns a path that `--!a` can write to. `repeatingrow;copyfromdatagrid` is not supported on Beacon sheets.
+
+| Section | Contains |
+|---|---|
+| `repeating_attack` | Attacks |
+| `repeating_npcaction`, `repeating_npcbonusaction`, `repeating_npcfreeaction`, `repeating_npcreaction` | Actions and attacks by action type (used for PCs as well as NPCs) |
+| `repeating_npcaction-l`, `repeating_npcaction-m` | Legendary and mythic actions |
+| `repeating_spell`, `repeating_spell-cantrip`, `repeating_spell-1` ... `repeating_spell-9` | All spells, cantrips, and spells of one level |
+| `repeating_inventory`, `repeating_item` | Inventory items |
+| `repeating_traits`, `repeating_npctrait` | Features and traits |
+| `repeating_resource` | Resources |
+| `repeating_tool` | Tool proficiencies |
+
+Field names follow the D&D 5E 2014 sheet:
+
+| Rows | Fields |
+|---|---|
+| Attacks | `atkname`, `atkbonus`, `atkmod`, `atkattr_base`, `atkrange`, `atkcritrange`, `atkdmgtype`, `atkmagic`, `atkprofflag`, `atkflag`, `atk_desc`, `attack_tohit`, `attack_tohitrange`, `attack_damage`, `attack_damage2`, `attack_damagetype`, `attack_damagetype2`, `attack_crit`, `attack_crit2`, `attack_onhit`, `attack_range`, `attack_target`, `attack_type`, `attack_flag`, `hasattack`, `description`, `desc`, `includedesc`, `show_desc`, `mod` |
+| Damage | `dmgbase`, `dmgattr`, `dmgmod`, `dmgtype`, `dmgcustcrit`, `dmgflag`, `dmg2base`, `dmg2attr`, `dmg2mod`, `dmg2type`, `dmg2custcrit`, `dmg2flag`, `damage_flag`, `hldmg` |
+| Saves and roll output | `saveattr`, `savedc`, `saveeffect`, `saveflag`, `saveflat`, `rollbase`, `rollbase_crit`, `rollbase_dmg`, `rollcontent`, `core_die`, `dflag` |
+| Spells | `spellname`, `spelllevel`, `spellschool`, `spellcastingtime`, `spellrange`, `spelltarget`, `spellduration`, `spellconcentration`, `spellritual`, `spellcomp`, `spellcomp_v`, `spellcomp_s`, `spellcomp_m`, `spellcomp_materials`, `spelldescription`, `spellathigherlevels`, `spellprepared`, `spellattack`, `spellsave`, `spellsavesuccess`, `spelldamage`, `spelldamage2`, `spelldamagetype`, `spelldamagetype2`, `spelldmgmod`, `spellhealing`, `spellhlbonus`, `spellhldie`, `spellhldietype`, `spell_damage_progression`, `spell_innate`, `spellattackid`, `spellid`, `spelloutput`, `spellicon_flag` |
+| Items | `itemname`, `itemcount`, `itemweight`, `itemcontent`, `itemproperties`, `itemmodifiers`, `equipped`, `useasresource`, `itemresourceid`, `itemattackid`, `itemid`, `ammo`, `ammotracking`, `inventorysubflag`, `versatile_alt` |
+
+These fields are built from the typed records. To change one, edit the underlying record (for example `spells->[spell]->range` rather than `spellrange`). Simple fields such as `spellname`, `spellschool`, `spellcastingtime`, `spellrange`, `spellduration`, and `spelldescription` are read locally, which is fast. These two blocks read the same data:
+
+```
+--Rbysectionid|[&CharID];repeating_spell-[&SpellLevel];[&SpellRowID]
+--&SpellName|[*R:spellname]
+--&Range|[*R:spellrange]
+
+--&SpellName|[*[&CharID]:spells->[&SpellRowID]->name]
+--&Range|[*[&CharID]:spells->[&SpellRowID]->range]
+```
+
+Fields the sheet computes, such as `attack_tohit` and `attack_damage`, are read from the sheet's own rows rather than from the record. The order of ScriptCards' rows doesn't always match the sheet's, so ScriptCards matches each row to the sheet by row ID. If the sheet doesn't list row IDs for a section, ScriptCards matches rows by position. A row that isn't in the sheet's list returns only the values stored in its own record, so computed fields can be blank. `[*R>field]` write paths use the same matching. With `--#debug|1`, the API console logs how many rows were matched for each section.
 
 ### Token bars
 
@@ -2347,7 +2859,33 @@ A missing base attribute returns `undefined`, and a missing nested field returns
 
 ### Performance
 
-Native Beacon lookups are slow compared with classic attributes. ScriptCards caches results for the duration of a script, runs up to three native lookups at once, and scans ahead (the current line and up to seven following lines) to start independent lookups early. Prefer direct aliases, structured paths, and typed collections, which are answered locally. Enable `--#functionbenchmarking|1` to see a Beacon performance report in the console (for example `sheetItemSdkCalls`, the number of native calls made).
+Values ScriptCards can answer from sheet data it has already loaded (direct aliases, structured paths, typed collections, and the simple repeating fields) are fast. Anything else needs a native Roll20 lookup, which is much slower. To reduce the wait:
+
+- ScriptCards caches results for the duration of a script and shares a pending lookup when the same value is requested again.
+- It runs up to three native lookups at once.
+- It looks ahead at the current line and up to seven following lines and starts any independent lookups early. Look-ahead stops at branches, writes, repeating-section statements, API calls, and changes of source or target, and results are always used in script order.
+
+Choose the access method that fits the job: direct aliases for a few values, a structured path for a known setting, and a typed collection when reading several fields of the same record or listing records. Once a collection has been loaded, reading more fields from it costs almost nothing.
+
+With `--#functionbenchmarking|1`, the console shows a Beacon performance report at the end of the script:
+
+| Counter | Meaning |
+|---|---|
+| `sheetItemSdkCalls` | Number of native Roll20 lookups made. A high count is the usual cause of slow scripts. |
+| `sheetItemMilliseconds` | Total time spent in native lookups. Because lookups overlap, this can exceed the script's run time. |
+| `sheetItemCacheHits`, `sheetItemNegativeCacheHits`, `sheetItemPendingHits` | Lookups answered from the cache (found, not found) or by sharing a lookup already in progress. |
+| `sheetItemConcurrentPeak`, `sheetItemQueueMaxDepth`, `sheetItemQueueWaitMilliseconds` | How busy the lookup queue was. |
+| `sheetItemPrefetchCandidates`, `sheetItemPrefetchStarted`, `sheetItemPrefetchReused`, `readAheadWindowScans` | Look-ahead activity. |
+| `repeatingLocalFieldHits`, `repeatingLocalAliasHits` | Repeating fields read directly from loaded records. |
+| `structuredRootParses`, `typedIndexBuilds`, `typedIndexMilliseconds` | Loading of sheet data and collections. |
+
+### Not yet confirmed
+
+These areas of the D&D 2024 sheet still need testing, so treat them with care:
+
+- Whether an Effect's `_active` can be written as a toggle.
+- The storage of carrying-capacity modifiers (`carrying_capacity_mod`) and of innate spellcasting (`innate`).
+- The full list of values for `sheet->settings->rolls->advancedMode`, `encumbranceType`, and `layoutState`, resource recovery rules, and some effect, modifier, item, and weapon options.
 
 ---
 
@@ -2447,7 +2985,7 @@ The handler receives the token object and a copy of its previous properties afte
 - **An unnamed inline roll can't contain `:`** (for example `{MIN:0}`). Name it: `[=tmp:...]`. See [Inline rolls](#inline-rolls-).
 - **`--i` prompts are whispered by player name**, so players whose names share a first word can receive each other's prompts.
 - **DataGrids** are experimental. Prefer the backtick as the text qualifier.
-- **Beacon support** is experimental and currently focused on the D&D 2024 sheet.
+- **Beacon support** is most complete for the D&D 2024 sheet. Other Beacon sheets are read through Roll20's slower native lookups. A few D&D 2024 values are [not yet confirmed](#not-yet-confirmed).
 
 ---
 
@@ -2455,6 +2993,7 @@ The handler receives the token object and a copy of its previous properties afte
 
 This is a summary. The [changelog](https://github.com/kjaegers/ScriptCards/blob/main/ScriptCards_API/changelog.txt) is the complete record.
 
+- **v4.0.0:** First general release with Beacon sheet support (D&D 2024 and other Beacon sheets), published to the Roll20 OneClick library. Includes all the Beacon work from the 3.0.26 and 3.0.27 experimental builds. Also fixes Beacon repeating rows reading another row's computed values (such as `attack_tohit`), and `[rbutton]` values being cut short when they end in `-` and are followed by `|` and a token ID.
 - **v3.0.27 (experimental):** `--log|text` console logging, a fix for `--\|text` lines without a second `|`, and the `storagecharacterid` alias for `storagecharid`.
 - **v3.0.26 (experimental):** Major expansion of Beacon / D&D 2024 support (primarily by Timothy B.): `--#beaconsheet|1`, direct aliases, structured paths, typed collections, Beacon repeating sections, and the D&D 2024 sheet reference. The `b-`/`c-` prefixes were removed.
 - **v3.0.25 / 3.0.25a (experimental):** DataGrids.

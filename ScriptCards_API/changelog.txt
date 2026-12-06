@@ -3,6 +3,13 @@ ScriptCards Roll20 API Script Changelog
 Ideas:
 - Immediate mode variable referencing (handing variables on the back end so translation doesn't mess with the values)
 
+v 4.0.0:
+  - First general (OneClick) release with Beacon sheet support. Includes all of the Beacon / D&D 2024 work from the 3.0.26 and 3.0.27 experimental builds. Enable it with --#beaconsheet|1.
+  - Beacon sheet functions are now available in Roll20's default sandbox (Sandbox 1.5), so the Experimental sandbox is no longer required.
+  - Removed the experimental version warning. SC_VERSION_NUMERIC is now 400000.
+  - Fixed Beacon repeating rows reading another row's computed values. Fields that the D&D 2024 sheet computes (such as attack_tohit and attack_damage) are read from the sheet's own row positions, and ScriptCards' row order doesn't always match the sheet's. Those reads now match rows to sheet positions by row ID. On a sheet that doesn't expose row IDs, the old position-based behavior is kept. A row that isn't in the sheet's list reads only its own record data instead of another row's. [*R>field] write paths use the same matching. Symptom: attacks reporting "Action Not Found" or showing another attack's to-hit or damage.
+  - Fixed reentrant buttons ([rbutton]) losing part of their value when the value ended in "-" and was followed by "|" and a token ID. Token IDs start with "-", which formed the "-|-" separator that !sc-reentrant uses, so the value was cut short. Reentry commands are now split only at the first "-|-". Symptom: buttons for names with parentheses or semicolons in the 5E Character Action Menu, for example "Rapier (Finesse)", failing with "Attack Not Found".
+
 v 3.0.27 (EXPERIMENTAL):
   - Fixed a bug where a console log line (--\|text) logged "/Error - No Line Content Specified" instead of the text when the text didn't contain another | character. The escaped pipe (\\|) works as before.
   - Added --log|text as an alternate way to write to the API console. It does the same thing as --\|text.
