@@ -1,5 +1,149 @@
 Change Log for items in the ScriptExamples/dnd5e Folder:
 
+2026-09-22 - 5e Character Action Menu 3.6.0
+- Note that this release is almost entirely the work of Farsidegallery. He has made a number of improvements to the 5E CAM that are documented here:
+
+Here’s a condensed change summary for the **5E Character Action Menu fork**, compared with the published **v2.7.9** baseline. The fork described is **v3.6.0**. 
+
+* **Optional critical-failure tables**
+
+  * Natural 1s on weapon attacks and spell/cantrip attack rolls can optionally roll on separate melee, ranged, or spell failure tables instead of just displaying the normal critical-fail message.
+  * Leaving a table name blank retains the normal simple failure message for that attack type.
+  * **New settings:** `UseFailTables` (`0`=off, `1`=on), `FailTableMelee`, `FailTableRanged`, `FailTableSpell`. 
+
+* **PC weapon names with parentheses and special characters fixed**
+
+  * Attacks such as `Spear (one-handed)`, `Spear (two-handed)`, and `Spear (melee)` now survive Roll20 button reentry correctly.
+  * Parentheses are encoded in button payloads and decoded when executed; `+` characters receive similar handling.
+  * Attack execution increasingly uses repeating-row section IDs instead of relying only on names, making cached buttons and Clear Cache more reliable. 
+
+* **Global Skill Modifiers now actually affect PC skill checks**
+
+  * Active `repeating_skillmod` entries are added to PC skill rolls.
+  * NPC skill checks deliberately do not inherit PC global skill/save modifiers.
+  * This brings skill modifiers in line with the existing global attack/save modifier behavior. 
+
+* **Ability Mule support expanded to actions, reactions, traits, and feats**
+
+  * PC Bonus Actions and Reactions can invoke matching abilities on `PCAbility_Mule`, then fall back to `NPCAbility_Mule`, then normal trait text.
+  * Optional PC Traits/Feats use the same mule lookup logic.
+  * NPC Actions, Bonus Actions, Reactions, and Legendary Actions can invoke matching abilities from the NPC ability mule.
+  * Duplicate feats already shown under Bonus Actions/Reactions are suppressed.
+  * For names containing a colon, the mule ability currently needs to use the text after the colon—for example, `Turn Undead` rather than `Channel Divinity: Turn Undead`.
+  * **New setting:** `showPCFeats` enables the optional PC Traits/Feats section. 
+
+* **NPC saving throws corrected**
+
+  * NPC saves now prefer enhanced OGL save values such as `npc_dex_save` or `{ability}_save_bonus` before falling back to the raw ability modifier.
+  * This fixes cases where an NPC with a listed +6 save was incorrectly rolling only its +3 ability modifier. 
+
+* **NPC skill checks corrected**
+
+  * NPC skill rolls now use `npc_{skill}` first, then `{skill}_bonus`, then the associated ability modifier.
+  * This better matches where the OGL NPC sheet actually stores skill bonuses. 
+
+* **Damage and healing handling unified**
+
+  * PC/NPC weapons, spells, cantrips, and damage buttons now route through a common `CAM_ApplyDamageOrHealing` routine.
+  * Negative values are damage; positive values are healing.
+  * Healing always applies to normal HP.
+  * Damage can account for temporary HP first and optionally allow HP to fall below zero.
+  * Four backends are supported: `token-mod`, `scriptcards`, `alterbars`, and `damagebuttons`.
+  * **Settings:** `damageApplyScript`, `UseTempHP`, `tempHPBar`, `AllowNegativeHP`. 
+
+* **Temporary HP support added**
+
+  * Automatic damage can consume temporary HP before normal HP.
+  * The default fork configuration uses token bar 4 for temporary HP and bar 1 for regular HP.
+  * **New settings:** `tempHPBar` (default `4`) and `UseTempHP` (`1` enables temp-HP handling). 
+
+* **Negative HP behavior is configurable**
+
+  * HP can either continue below zero or clamp at zero.
+  * **New setting:** `AllowNegativeHP` (`1`=allow negative HP, `0`=stop at zero). 
+
+* **Resistance, immunity, and vulnerability checks expanded to PC targets**
+
+  * The original behavior primarily applied automatic damage modifiers to NPC targets.
+  * The fork can apply the same resistance/immunity/vulnerability logic to both PCs and NPCs.
+  * **Setting:** `UseResistances` (`1` enables this behavior for PC targets as well). 
+
+* **Shared Macro Mule / Custom Actions restored**
+
+  * The previously disabled shared-mule section now works again.
+  * Supports per-character `AM-*` abilities and shared action lists stored in `AMLIST` or preferably `5ECAM_AMLIST`.
+  * Shared actions invoke abilities on the configured general macro mule.
+  * **Setting:** `sharedmacromulename`; fork default is `General_Macro_Mule`.
+  * **New/preferred attribute:** `5ECAM_AMLIST`. 
+
+* **Global modifier names with punctuation fixed**
+
+  * Global Attack, Damage, Save, and Skill modifiers containing apostrophes, hyphens, semicolons, or similar punctuation no longer break roll output.
+  * Modifier handling now sanitizes labels, clears before appending, deduplicates entries, and uses repeating-row IDs for toggle buttons. 
+
+* **Action-menu target handling corrected**
+
+  * Attack buttons now handle `@{target|token_id}` safely without ScriptCards parsing errors.
+  * Non-attack NPC abilities such as Detect or Parry no longer unnecessarily prompt for a target.
+  * NPC weapon attacks continue to request targets and show a "No Target" message instead of rolling against AC 0 when none is supplied.
+  * NPC reentry payloads now primarily use row IDs, aligning them more closely with the PC implementation. 
+
+* **PC spell-slot tracking improved**
+
+  * When enabled, CAM reads the OGL sheet's remaining slots from `lvlN_slots_expended`.
+  * Spells at levels with zero remaining slots are hidden, while ritual spells remain visible.
+  * Spell lists bypass caching while slot tracking is enabled so counts stay current.
+  * Normal and upcast spells deduct from the actual level chosen by the player.
+  * **Setting:** `trackPCSpellSlots` (`1` in the fork). 
+
+* **NPC spell-list and slot handling corrected**
+
+  * Highest spell level now keys off `lvlN_slots_total`.
+  * Available slots use the same remaining-slot convention as PCs.
+  * Spell Mule lookup order was restored.
+  * NPC preparation filtering is now controlled by the existing `skipNPCPrepCheck` option. 
+
+* **PC attack/global attack modifier behavior realigned with v2.7.9**
+
+  * Global Attack Modifier toggles were brought back into line with the published CAM implementation.
+  * `PCAbility_Mule` can optionally service `repeating_attack` rows.
+  * Cached attack buttons now carry row IDs and use `Rbysectionid`, improving behavior after Clear Cache.
+  * Damage correctly retains the attack ability modifier when the sheet uses `dmgattr=0` to mean "same as attack." 
+
+### Settings to review when adopting the fork
+
+| Setting                  |                     v2.7.9 | Fork v3.6.0 typical value | Effect                                                                             |
+| ------------------------ | -------------------------: | ------------------------: | ---------------------------------------------------------------------------------- |
+| `skipPreppedSpellsCheck` |                        `0` |                       `1` | Shows known spells without requiring prepared status                               |
+| `sendGmInfo`             |                        `0` |                       `1` | Enables GM information output                                                      |
+| `damageApplyScript`      |            `damagebuttons` |               `token-mod` | Selects damage/healing backend                                                     |
+| `sharedmacromulename`    |               `Macro_Mule` |      `General_Macro_Mule` | Shared Custom Action mule                                                          |
+| `tempHPBar`              |                          — |                       `4` | Token bar used for temporary HP                                                    |
+| `UseTempHP`              |                          — |                       `1` | Enables temp-HP-before-HP damage                                                   |
+| `AllowNegativeHP`        |                          — |                       `1` | Allows HP below zero; `0` clamps at zero                                           |
+| `UseFailTables`          |                          — |                       `0` | Enables optional natural-1 fumble tables                                           |
+| `FailTableMelee`         |                          — |              configurable | Melee critical-failure table                                                       |
+| `FailTableRanged`        |                          — |              configurable | Ranged critical-failure table                                                      |
+| `FailTableSpell`         |                          — |              configurable | Spell attack critical-failure table                                                |
+| `trackPCSpellSlots`      |                     varies |                       `1` | Hides unavailable leveled spells and tracks slot use                               |
+| `showPCFeats`            |                          — |                  optional | Adds PC Traits/Feats to CAM                                                        |
+| `UseResistances`         | existing/expanded behavior |               `1` typical | Applies automatic resist/immunity/vulnerability logic to PC as well as NPC targets |
+
+The fork's documented default-setting changes are summarized directly in its settings table. 
+
+One remaining known gap is **mixed damage types on attack-roll cantrips**: a global damage modifier can add a second damage type, but cantrip resistance processing still primarily evaluates the spell's main `spelldamagetype`, so mixed-type display/resistance handling is not yet as complete as the weapon path. 
+
+===========================================================================
+
+2026-05-07 - 5e Character Action Menu 2.7.12
+- Added support for allocating a bar for temporary hit points for damage application. If tempHitPointsBar is set to a non-zero value, the script will check the value of that bar on the target token when applying damage. If the bar has a value greater than 0, the script will apply damage to that bar first before applying any remaining damage to the regular HP bar. If the temp HP bar is reduced to 0 by the damage, any remaining damage will be applied to the regular HP bar as normal. If the temp HP bar is not reduced to 0, no damage will be applied to the regular HP bar. Note that at this time, this requires a Temp HP Bar to be defined in the settings area and works for the ScriptCards and DamageButtons damage application methods, but not for token-mod or alterbars damage application. If the tempHitPOintsBar value is set to 0, the script will not perform any temp HP checks and will apply damage directly to the regular HP bar as it did previously.
+
+2026-05-02 - 5e Character Action Menu 2.7.11
+- Fixed a bug where quotes weren't around the [%5%] reference in the button building code, meaning come conditionals would fail if the parameter had a space in it.
+
+2026-04-18 - 5e Character Action Menu 2.7.10
+- Added Global Skill Modifier support for skill checks
+
 2026-04-14 - 5e Character Action Menu 2.7.9
 - Fixed a bug where NPC skill checks were only using raw attribute values instead of using npc-specific skill modifiers.
 

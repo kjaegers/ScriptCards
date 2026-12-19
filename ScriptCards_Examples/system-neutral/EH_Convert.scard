@@ -1,0 +1,229 @@
+!script {{
+  --/|Script Name : EH_Convert
+  --/|Version     : 1.0.1
+  --/|Requires SC : 4.0.1+
+  --/|Author      : Kurt Jaegers
+
+  --/|Copies encounters made with EncounterHelper.js into the format used by EncounterHelper.scard.
+  --/|
+  --/|HOW TO USE: Save this script as a macro or ability and run it once. It converts every page that has an Encounter Token,
+  --/|then shows what it did. Run Encounter Helper afterwards to see the encounters.
+  --/|
+  --/|NOTES
+  --/|  - Encounter Tokens and the tokens in the encounters are only read, never changed.
+  --/|  - An encounter is skipped if Encounter Helper already has one with the same name on that page, so it is safe to run
+  --/|    this script again.
+  --/|  - Tokens that are no longer on the Encounter Token's page are left out. An encounter with no tokens left is skipped.
+  --/|  - Reset restores only the values that were saved in the old encounter. To include the rest of the properties that
+  --/|    Encounter Helper can restore, use its Save button.
+  --/|  - These characters are removed from encounter names: { } [ ] < > ; and double quotes
+
+  --#title|Encounter Converter
+  --#whisper|gm
+  --#titlecardbackground|#3b1f4a
+  --#oddrowbackground|#f4f0e6
+  --#evenrowbackground|#e6dfd0
+
+  --/|Roll20 could act on HTML tags and entities if they were written out whole
+  --&LT|<
+  --&AMP|&
+  --&BR|[&LT]br>
+  --&BAR||
+
+  --~|array;define;ObjTypes;graphic;path;pathv2;text
+
+  --?[&SC_VERSION_NUMERIC] -ge 400010|CHECK_GM
+  --+|This script requires ScriptCards 4.0.1 or higher. You have version [&ScriptCards_Version].
+  --X|
+
+  --:CHECK_GM|
+  --?[&SendingPlayerIsGM] -eq 1|CONVERT
+  --#whisper|self
+  --+|Only a GM can convert encounters.
+  --X|
+
+  --:CONVERT|Converts the encounters on every page that has an Encounter Token
+  -->OPEN_STORAGE|
+  --=TokenCount|0
+  --=Converted|0
+  --=Skipped|0
+  --~Stamp|system;date;getraw
+  --~|array;objects:page;Pages
+  --%PageID|foreach;Pages
+    --~|array;pagetokens;PageTokens;[&PageID];tprop:name=Encounter Token
+    --%EncToken|foreach;PageTokens
+      --?"[*[&EncToken]:t-name]" -ne "Encounter Token"|%
+      --=TokenCount|[$TokenCount.Raw] + 1
+      -->CONVERT_PAGE|
+    --%|
+  --%|
+  --?[$TokenCount.Raw] -eq 0|[
+    --+|There are no Encounter Tokens in this game, so there is nothing to convert.
+    --X|
+  --]|
+  --+|[b]Converted:[/b] [$Converted.Raw] [b]Skipped:[/b] [$Skipped.Raw]
+  --?[$Converted.Raw] -gt 0|+;Run the new Encounter Helper to check the new encounters. The Encounter Tokens have not been changed. Once you no longer need the old version, you can delete them.
+  --X|
+
+  --/|####################################################################
+  --/|READING THE OLD FORMAT
+  --/|The GM Notes of an Encounter Token have one encounter per line, with lines separated by an HTML line break:
+  --/|  Name:TokenID#property=value#property=value|TokenID#property=value
+  --/|####################################################################
+
+  --:CONVERT_PAGE|Converts everything stored on Encounter Token [&EncToken], which is on page [&PageID]
+  --&Rows|
+  --&Raw|[*[&EncToken]:t-gmnotes]
+  --/|The notes are URL encoded if the token's settings have been saved in Roll20 since a script last changed them. Every
+  --/|encounter has a colon after its name, so an encoded colon shows that they are
+  --?[&Raw(contains,%3A)] -eq 1|[
+    --~Raw|string;replaceencoding;[&Raw]
+    --/|Some copies of ScriptCards 4.0.1 don't decode these three
+    --&Raw|[&Raw(replaceall,%28,()]
+    --&Raw|[&Raw(replaceall,%29,))]
+    --&Raw|[&Raw(replaceall,%3A,:)]
+  --]|
+  --/|Semicolons would break the array functions below. Roll20's editor stores an ampersand as an HTML entity
+  --&Raw|[&Raw(replaceall,;,)]
+  --&Raw|[&Raw(replaceall,%3B,)]
+  --&Raw|[&Raw(replaceall,[&AMP]amp,[&AMP])]
+  --&Raw|[&Raw(replaceall,[&LT]p>,)]
+  --&Raw|[&Raw(replaceall,[&LT]/p>,[&BR])]
+  --~|array;fromstring;Lines;[&BR];[&Raw]
+  --%line|foreach;Lines
+    --?[&line(contains,:)] -eq 0|%
+    --&TypedName|[&line(before,:)]
+    --&Data|[&line(after,:)]
+    -->CLEAN_NAME|
+    -->CONVERT_ENCOUNTER|
+    --&Rows|+[tr][td][b][&Name][/b][/td][td][&Result][/td][/tr]
+  --%|
+  --?[&Rows(length)] -eq 0|&Rows;[tr][td]No encounters are stored on this page's Encounter Token.[/td][/tr]
+  --+|[c][b][*O:[&PageID]:page:name][/b][/c][t width=100% border=1][&Rows][/t]
+  --<|
+
+  --:CONVERT_ENCOUNTER|Converts the encounter in Name and Data. Sets Result to a description of what happened
+  -->FIND_EXISTING|
+  --?[&Exists] -eq 1|[
+    --=Skipped|[$Skipped.Raw] + 1
+    --&Result|Skipped. Encounter Helper already has an encounter with this name on this page.
+    --<|
+  --]|
+  --~|array;define;Members
+  --~|hash;clear;State
+  --=Missing|0
+  --~|array;fromstring;Entries;[&BAR];[&Data]
+  --%entry|foreach;Entries
+    --&ID|[&entry(before,#)]
+    --?[&ID(length)] -eq 0|%
+    -->LOOKUP|
+    --/|A copied page has a copy of the Encounter Token, which still lists the tokens on the original page
+    --?"[&ObjType]" -eq "" -or "[&ObjPage]" -ne "[&PageID]"|[
+      --=Missing|[$Missing.Raw] + 1
+    --]|[
+      -->CONVERT_TOKEN|
+    --]|
+  --%|
+  --?[@Members(length)] -eq 0|[
+    --=Skipped|[$Skipped.Raw] + 1
+    --&Result|Skipped. None of its tokens are on this page.
+    --<|
+  --]|
+  --/|Encounter IDs are E and a time in milliseconds. Adding the count keeps the IDs made in one run different
+  --=Converted|[$Converted.Raw] + 1
+  --=Number|[&Stamp] + [$Converted.Raw]
+  --&GID|E[$Number.Raw]
+  --~MemberList|array;stringify;Members;,
+  --h:Index("[&GID].name")|[&Name]
+  --h:Index("[&GID].page")|[&PageID]
+  --h:Index("[&GID].members")|[&MemberList]
+  --s:EncounterHelper-[&GID]|State
+  --s:EncounterHelper|Index
+  --&Result|Converted. Tokens: [@Members(length)]
+  --?[$Missing.Raw] -gt 0|[
+    --&Result|+ ([$Missing.Raw] left out because they are no longer on this page)
+  --]|
+  --<|
+
+  --:CONVERT_TOKEN|Adds token [&ID] to Members, and its saved layer and properties to State
+  --/|A token could be listed twice in an old encounter. The last set of values is the one that Reset ended up with
+  --~Position|array;indexof;Members;[&ID]
+  --?"[&Position]" -eq "ArrayError"|[
+    --~|array;add;Members;[&ID]
+  --]|
+  --&Layer|objects
+  --~|array;fromstring;Parts;#;[&entry]
+  --%part|foreach;Parts
+    --/|The first part is the token ID, which has no =
+    --?[&part(contains,=)] -eq 0|%
+    --&Prop|[&part(before,=)]
+    --&Value|[&part(after,=)]
+    --?"[&Prop]" -eq "layer"|&Layer;[&Value]
+    --?"[&Prop]" -eq "layer"|%
+    --/|Encounter Helper saves only the position of drawings and text
+    --?"[&ObjType]" -ne "graphic" -and ",left,top," -ninc ",[&Prop],"|%
+    --/|A blank position or size was never saved, but other properties can really be blank
+    --?[&Value(length)] -eq 0 -and ",left,top,width,height,rotation," -inc ",[&Prop],"|%
+    --h:State("[&ID].[&Prop]")|=[&Value]
+  --%|
+  --/|The old versions show a token on the token layer if its saved layer is the GM layer
+  --?"[&Layer]" -eq "gmlayer" -or "[&Layer]" -eq ""|&Layer;objects
+  --h:State("[&ID].layer")|[&Layer]
+  --<|
+
+  --:LOOKUP|Sets ObjType and ObjPage for object [&ID]. Both are blank if it no longer exists
+  --&ObjType|
+  --&ObjPage|
+  --%type|foreach;ObjTypes
+    --&ObjPage|[*O:[&ID]:[&type]:_pageid]
+    --?"[&ObjPage]" -eq ""|%
+    --&ObjType|[&type]
+    --%!|
+  --%|
+  --<|
+
+  --:CLEAN_NAME|Sets Name from TypedName, without the characters that Encounter Helper can't use in a name
+  --&Name|
+  --~Name|string;stripchars;"|{}[]<>;[&TypedName]
+  --~Name|string;trim;[&Name]
+  --?[&Name(length)] -eq 0|&Name;Unnamed
+  --<|
+
+  --/|####################################################################
+  --/|ENCOUNTER HELPER STORAGE. This must match the STORAGE section of EncounterHelper.scard
+  --/|####################################################################
+
+  --:OPEN_STORAGE|Finds or creates the storage character, and loads Index
+  --&StorageID|
+  --~|array;objects:character;Candidates;ScriptCards_Storage
+  --%char|foreach;Candidates
+    --?"[*O:[&char]:character:name]" -ne "ScriptCards_Storage"|%
+    --&StorageID|[&char]
+    --%!|
+  --%|
+  --?"[&StorageID]" -eq ""|[
+    --!oc:StorageID|ScriptCards_Storage
+  --]|
+  --#storagecharid|[&StorageID]
+  --~|hash;clear;Index
+  --/|Check that the attribute exists first, because loading a missing one logs an error
+  --~|array;define;Stored
+  --~|array;attributes;Stored;[&StorageID];SCH_EncounterHelper-Index
+  --?[@Stored(length)] -gt 0|[
+    --l:EncounterHelper|Index
+  --]|
+  --<|
+
+  --:FIND_EXISTING|Sets Exists to 1 if Index has an encounter called [&Name] on page [&PageID]
+  --&Exists|0
+  --~|array;fromkeys;IndexKeys;Index
+  --%key|foreach;IndexKeys
+    --?"[&key]" -ninc ".page"|%
+    --?"[:Index("[&key]")]" -ne "[&PageID]"|%
+    --&Other|[&key(before,.)]
+    --?"[:Index("[&Other].name")]" -ne "[&Name]"|%
+    --&Exists|1
+    --%!|
+  --%|
+  --<|
+}}

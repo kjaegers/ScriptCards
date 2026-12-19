@@ -1,0 +1,601 @@
+!script {{
+  --/|Script Name : Encounter Helper (ScriptCards version)
+  --/|Version     : 1.0.0
+  --/|Requires SC : 4.0.1+ (uses nested code blocks and loops)
+  --/|Author      : Kurt Jaegers
+
+  --/|PURPOSE
+  --/|  Manages "encounters" (named groups of tokens on one map page). Encounters can be moved between the GM layer and
+  --/|  their normal layer, listed, renamed, and reset to a saved state. This is a ScriptCards version of EncounterHelper.js.
+
+  --/|SETUP
+  --/|  1. Put a token named exactly Encounter Token on each page that will have encounters (the GM layer is fine). The
+  --/|     encounters are stored in its GM Notes, in the same format EncounterHelper.js uses, so existing encounters work.
+  --/|     Don't edit that field by hand.
+  --/|  2. Save this script as a macro or ability and run it. Everything else is done with the buttons on the card.
+  --/|  Edit this script in an external text editor and paste it into Roll20, rather than editing it in the macro editor.
+
+  --/|NOTES
+  --/|  - New Encounter and Add use the tokens that are selected at the moment the button is clicked.
+  --/|  - Buttons stop working when the sandbox restarts. Run the macro again to get a new card.
+  --/|  - The characters : ; | # $ % < > [ ] { } and double quotes are removed from encounter names.
+
+  --/|============================== DEFAULTS ==============================
+  --/|These apply until a value is changed from the Settings card, which then takes priority.
+  --/|Columns on the Tokens card, separated by commas. Each is bar|Heading|BarNumber or attr|Heading|AttributeName
+  --&DefaultColumns|bar|HP|3,attr|AC|npc_ac
+  --/|Token properties saved with an encounter and restored by Reset, separated by commas. The layer is always saved.
+  --&DefaultResetProps|left,top,width,height,bar3_value,bar3_max,statusmarkers
+  --/|====================================================================
+
+  --#title|Encounter Helper
+  --#whisper|gm
+  --#reentrant|EncounterHelper-[&SendingPlayerID]
+  --#titlecardbackground|#093145
+  --#oddrowbackground|#dddddd
+  --#evenrowbackground|#eeeeee
+  --#buttonbackground|#000000
+  --#buttontextcolor|#ffffff
+  --#buttonbordercolor|goldenrod
+  --#buttonpadding|3px
+
+  --/|Pieces of text that Roll20 or ScriptCards would act on if they were written out whole
+  --&QB|? --&QB|+{ --&QE|}
+  --&LT|<
+  --&BR|[&LT]br>
+  --&BAR||
+  --/|PO and PC build a ScriptCards literal block at run time, which protects the | characters in the stored data
+  --&PO|$ --&PO|+{
+  --&PC|$ --&PC|+}
+
+  --/|Object types that can belong to an encounter. pathv2 is the drawing type in Jumpgate games.
+  --~|array;define;ObjTypes;graphic;path;pathv2;text
+
+  --?[&SC_VERSION_NUMERIC] -ge 400010|LIST
+  --+|This script requires ScriptCards 4.0.1 or higher. You have version [&ScriptCards_Version].
+  --X|
+
+  --/|####################################################################
+  --/| CARDS AND BUTTON HANDLERS
+  --/| Each starts with INIT, so a button always works from the current stored data. [&reentryval] is the button's value.
+  --/|####################################################################
+
+  --:LIST|Main card. Shows [&Message], if an action set one, above the list of encounters
+  -->INIT|
+  --#leftsub|[&PageName]
+  --?"[&Message]" -ne ""|[
+    --+|[c][&Message][/c]
+    --&Message|
+  --]|
+  --?"[&EncToken]" -eq ""|[
+    --+|To use Encounter Helper, create a token on this page named [b]Encounter Token[/b] to store encounter information.
+    --+|[c][rbutton]Check Again::LIST[/rbutton] [rbutton]Pages::PAGES[/rbutton] [rbutton]Settings::SETTINGS[/rbutton][/c]
+    --^FINISH|
+  --]|
+  --?[@EncNames(length)] -eq 0|+;There are no encounters on this page. Select some tokens and click New Encounter.
+  --%n|foreach;EncNames
+    --&Name|[&n]
+    --&Buttons|[rbutton:Move tokens to the map]Show::SHOW;[&n][/rbutton] [rbutton:Move tokens to the GM layer]Hide::HIDE;[&n][/rbutton]
+    --&Buttons|+ [rbutton:List the tokens]Tokens::TOKENS;[&n][/rbutton] [rbutton:Add the selected tokens]Add::ADD;[&n][/rbutton]
+    --?[&UseGroupInit] -eq 1|>GROUP_INIT_BUTTON
+    --?[&UseGroupInit] -eq 1|[
+      --&Buttons|+ [&InitButton]
+    --]|
+    --&Buttons|+ [rbutton:Rename this encounter]Rename::RENAME;[&n][&BAR][&QB]Rename [&n] to[&BAR][&n][&QE][/rbutton]
+    --&Buttons|+ [rbutton:Save the current state for Reset]Update::UPDATE;[&n][/rbutton] [rbutton:Return tokens to the saved state]Reset::ASK_RESET;[&n][/rbutton]
+    --&Buttons|+ [rbutton:#ffffff:#8b0000:Remove from the list]X::ASK_DELETE;[&n][/rbutton]
+    --+|[b][&n][/b][br][&Buttons]
+  --%|
+  --+|[c][rbutton]New Encounter::CREATE;[&QB]Encounter name[&QE][/rbutton] [rbutton]All::PAGE_OPTIONS[/rbutton] [rbutton]Pages::PAGES[/rbutton] [rbutton]Settings::SETTINGS[/rbutton] [rbutton]Refresh::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:CREATE|Value: new encounter name. Creates the encounter, or replaces it, from the selected tokens
+  -->INIT|
+  -->CLEAN_NAME|
+  --?"[&EncToken]" -eq ""|LIST
+  --?"[&Name]" -eq ""|[
+    --&Message|Please enter a name for the encounter.
+    --^LIST|
+  --]|
+  --&NewData|
+  --=Count|0
+  --^STORE_SELECTION|
+
+  --:ADD|Value: encounter name. Adds the selected tokens. Tokens already in the encounter have their saved state replaced
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  --&NewData|
+  --=Count|0
+  --~SelectedIDs|array;stringify;SC_SelectedTokens;,
+  --%e|foreach;Entries
+    --&ID|[&e(before,#)]
+    --?"[&SelectedIDs]" -csinc "[&ID]"|%
+    --&NewData|+[&BAR][&e]
+    --=Count|[$Count.Raw] + 1
+  --%|
+  --^STORE_SELECTION|
+
+  --:STORE_SELECTION|Shared by CREATE and ADD. Adds the selection to NewData and saves it as encounter [&Name]
+  --=Added|0
+  --%ID|foreach;SC_SelectedTokens
+    --?"[&ID]" -eq "[&EncToken]"|%
+    -->GET_TYPE|
+    --?"[&ObjType]" -eq ""|%
+    --?[&IncludeDrawings] -eq 0 -and "[&ObjType]" -ne "graphic"|%
+    --&KeepLayer|objects
+    -->BUILD_ENTRY|
+    --&NewData|+[&BAR][&Entry]
+    --=Count|[$Count.Raw] + 1
+    --=Added|[$Added.Raw] + 1
+  --%|
+  --?[$Added.Raw] -eq 0|[
+    --&Message|Please select one or more tokens to be part of the encounter, then click the button again.
+    --^LIST|
+  --]|
+  --h:Enc("[&Name]")|[&NewData(1)]
+  -->SAVE_ENCOUNTERS|
+  --&Message|Saved encounter [b][&Name][/b] with [$Count.Raw] tokens.
+  --^LIST|
+
+  --:SHOW|Value: encounter name. Moves the tokens to their saved layers
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  -->MOVE_TOKENS|show
+  --&Message|Encounter [b][&Name][/b] moved to its active layer(s). [&MissingNote]
+  --?[&UseGroupInit] -eq 1|>GROUP_INIT_BUTTON
+  --?[&UseGroupInit] -eq 1|[
+    --&Message|+ [&InitButton]
+  --]|
+  --^LIST|
+
+  --:HIDE|Value: encounter name. Moves the tokens to the GM layer
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  -->MOVE_TOKENS|hide
+  --&Message|Encounter [b][&Name][/b] moved to the GM layer. [&MissingNote]
+  --^LIST|
+
+  --:TOKENS|Value: encounter name. Shows a table of the tokens in the encounter
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  --#leftsub|[&Name]
+  --~|array;fromstring;Cols;,;[&Columns]
+  --=Span|[@Cols(length)] + 1
+  --&Table|[t width=100% border=1][tr][th]Token Name[/th]
+  --%c|foreach;Cols
+    --&Table|+[th][&c(split,|,1)][/th]
+  --%|
+  --&Table|+[/tr]
+  --%e|foreach;Entries
+    --&ID|[&e(before,#)]
+    -->GET_TYPE|
+    --?"[&ObjType]" -ne "graphic"|[
+      --&Label|[?"[&ObjType]" -eq ""|(token no longer exists)|Path/Drawing]
+      --&Table|+[tr][td colspan=[$Span.Raw] ][&Label][/td][/tr]
+    --]|[
+      --&Label|[*[&ID]:t-name]
+      --&CharName|[*[&ID]:character_name]
+      --?"[&CharName]" -ne "" -and "[&CharName]" -ne "[&Label]"|[
+        --&Label|[?"[&Label]" -eq ""|[&CharName]|[&Label] ([&CharName])]
+      --]|
+      --&Table|+[tr][td][&Label][/td]
+      --%c|foreach;Cols
+        --&Field|[&c(split,|,2)]
+        --&Kind|[&c(split,|,0)]
+        --?"[&Kind]" -eqi "bar"|[
+          --&Value|[*[&ID]:t-bar[&Field]_value]/[*[&ID]:t-bar[&Field]_max]
+        --]|[
+          --&Value|[*[&ID]:[&Field]:::??]
+        --]|
+        --&Table|+[td align=center][&Value][/td]
+      --%|
+      --&Table|+[/tr]
+    --]|
+  --%|
+  --+|[&Table][/t]
+  --+|[c][rbutton]Back::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:RENAME|Value: old name|new name
+  -->INIT|
+  --&OldName|[&reentryval(before,|)]
+  --&reentryval|[&reentryval(after,|)]
+  -->CLEAN_NAME|
+  --&NewName|[&Name]
+  -->FIND_ENCOUNTER|[&OldName]
+  --?[&Found] -eq 0|LIST
+  --?"[&NewName]" -eq ""|[
+    --&Message|Please enter a name for the encounter.
+    --^LIST|
+  --]|
+  --?"[:Enc("[&NewName]")]" -ne "undefined"|[
+    --&Message|An encounter named [b][&NewName][/b] already exists. Rename cancelled.
+    --^LIST|
+  --]|
+  --h:Enc("[&NewName]")|[&Data]
+  --h:Enc("[&OldName]")|
+  -->SAVE_ENCOUNTERS|
+  --&Message|Encounter [b][&OldName][/b] renamed to [b][&NewName][/b].
+  --^LIST|
+
+  --:UPDATE|Value: encounter name. Saves the tokens' current values as their reset state
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  -->UPDATE_ENTRIES|
+  -->SAVE_ENCOUNTERS|
+  --&Message|Updated the reset information for [b][&Name][/b]. [&MissingNote]
+  --^LIST|
+
+  --:ASK_RESET|Value: encounter name
+  --&Name|[&reentryval]
+  --#leftsub|[&Name]
+  --+|[c]Return every token in this encounter to its saved state and layer?[/c]
+  --+|[c][rbutton]Confirm Reset::RESET;[&Name][/rbutton] [rbutton]Cancel::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:RESET|Value: encounter name. Restores the saved values
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  -->RESET_ENTRIES|
+  --&Message|Reset encounter [b][&Name][/b] to its saved state. [&MissingNote]
+  --^LIST|
+
+  --:ASK_DELETE|Value: encounter name
+  --&Name|[&reentryval]
+  --#leftsub|[&Name]
+  --+|[c]Remove this encounter from the list? Its tokens are not changed.[/c]
+  --+|[c][rbutton]Confirm Remove::DELETE;[&Name][/rbutton] [rbutton]Cancel::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:DELETE|Value: encounter name. Removes the encounter, but not its tokens
+  -->INIT|
+  -->FIND_ENCOUNTER|[&reentryval]
+  --?[&Found] -eq 0|LIST
+  --h:Enc("[&Name]")|
+  -->SAVE_ENCOUNTERS|
+  --&Message|Removed encounter [b][&Name][/b].
+  --^LIST|
+
+  --:PAGE_OPTIONS|Actions that affect every encounter on the page
+  -->INIT|
+  --#leftsub|[&PageName]
+  --+|[rbutton]Update All Reset Data::UPDATE_ALL[/rbutton][br]Replace the saved reset data of every encounter on this page with the tokens' current values.
+  --+|[rbutton]Reset All Encounters::RESET_ALL[/rbutton][br]Return the tokens of every encounter on this page to their saved values and layers.
+  --+|[i]These buttons affect every encounter on the page and cannot be undone.[/i]
+  --+|[c][rbutton]Back::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:UPDATE_ALL|
+  -->INIT|
+  --?"[&EncToken]" -eq ""|LIST
+  --%n|foreach;EncNames
+    -->FIND_ENCOUNTER|[&n]
+    -->UPDATE_ENTRIES|
+  --%|
+  -->SAVE_ENCOUNTERS|
+  --&Message|Updated the reset information for every encounter on this page.
+  --^LIST|
+
+  --:RESET_ALL|
+  -->INIT|
+  --?"[&EncToken]" -eq ""|LIST
+  --%n|foreach;EncNames
+    -->FIND_ENCOUNTER|[&n]
+    -->RESET_ENTRIES|
+  --%|
+  --&Message|Reset every encounter on this page.
+  --^LIST|
+
+  --:PAGES|Lists the pages that have an Encounter Token
+  -->INIT|
+  --#leftsub|Pages
+  --~|array;objects:page;Pages
+  --%pg|foreach;Pages
+    --~TokenCount|array;pagetokens;PageTokens;[&pg];tprop:name=Encounter Token
+    --?[&TokenCount] -eq 0|%
+    --&Button|[rbutton]Activate::SET_PAGE;[&pg][/rbutton]
+    --?"[&pg]" -eq "[&ActivePage]"|&Button;(active)
+    --+|[b][*O:[&pg]:page:name][/b] [&Button]
+  --%|
+  --?"[&ActivePage]" -eq ""|[
+    --+|Currently following the player ribbon.
+  --]|[
+    --+|[rbutton]Follow Player Ribbon::SET_PAGE;[/rbutton]
+  --]|
+  --+|[c][rbutton]Back::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:SET_PAGE|Value: page ID, or blank to follow the player ribbon
+  -->INIT|
+  --&ActivePage|[&reentryval]
+  -->SAVE_SETTINGS|
+  --^LIST|
+
+  --:SETTINGS|
+  -->INIT|
+  --#leftsub|Settings
+  --+|[rbutton]Toggle::TOGGLE;UseGroupInit[/rbutton] Group-Init buttons (needs the GroupInitiative Mod): [b][?[&UseGroupInit] -eq 1|ON|OFF][/b]
+  --+|[rbutton]Toggle::TOGGLE;InitPlayers[/rbutton] Include player tokens in Group-Init: [b][?[&InitPlayers] -eq 1|ON|OFF][/b]
+  --+|[rbutton]Toggle::TOGGLE;IncludeDrawings[/rbutton] Include drawings and text in encounters: [b][?[&IncludeDrawings] -eq 1|ON|OFF][/b]
+  --+|[rbutton]Change::SET_COLUMNS;[&QB]Columns, separated by commas. Leave blank for the default.[&QE][/rbutton] Token list columns:[br][&Columns]
+  --+|[rbutton]Change::SET_PROPS;[&QB]Properties, separated by commas. Leave blank for the default.[&QE][/rbutton] Values saved for Reset:[br][&ResetProps]
+  --+|[c][rbutton]Back::LIST[/rbutton][/c]
+  --^FINISH|
+
+  --:TOGGLE|Value: name of the setting variable
+  -->INIT|
+  --&Setting|[&reentryval]
+  --&Current|[&UseGroupInit]
+  --?"[&Setting]" -eq "InitPlayers"|&Current;[&InitPlayers]
+  --?"[&Setting]" -eq "IncludeDrawings"|&Current;[&IncludeDrawings]
+  --&[&Setting]|[?[&Current] -eq 1|0|1]
+  -->SAVE_SETTINGS|
+  --^SETTINGS|
+
+  --:SET_COLUMNS|Value: new column list, or blank for the default
+  -->INIT|
+  --&Columns|[&reentryval]
+  -->SAVE_SETTINGS|
+  --^SETTINGS|
+
+  --:SET_PROPS|Value: new property list, or blank for the default
+  -->INIT|
+  --&ResetProps|[&reentryval(replaceall, ,)]
+  -->SAVE_SETTINGS|
+  --^SETTINGS|
+
+  --:FINISH|Every card ends here. The selection is cleared because a click with nothing selected would otherwise reuse the old one
+  --~|array;define;SC_SelectedTokens
+  --X|
+
+  --/|####################################################################
+  --/| PROCEDURES
+  --/|####################################################################
+
+  --:INIT|Checks for a GM, then loads the settings, the page, the Encounter Token and its encounters
+  --?[&SendingPlayerIsGM] -eq 1|IS_GM
+  --#whisper|self
+  --+|Only a GM can use Encounter Helper.
+  --^FINISH|
+  --:IS_GM|
+  --#whisper|gm
+  --#leftsub|
+  -->LOAD_SETTINGS|
+  --/|Use the activated page, or the player ribbon page if there isn't one or it no longer exists
+  --&PageID|[&ActivePage]
+  --?"[*O:[&PageID]:page:_id]" -eq ""|[
+    --&ActivePage|
+    --&PageID|[*C:playerpageid]
+  --]|
+  --&PageName|[*O:[&PageID]:page:name]
+  --&EncToken|
+  --~|array;pagetokens;PageTokens;[&PageID];tprop:name=Encounter Token
+  --%tok|foreach;PageTokens
+    --?"[*[&tok]:t-name]" -ne "Encounter Token"|%
+    --&EncToken|[&tok]
+    --%!|
+  --%|
+  -->LOAD_ENCOUNTERS|
+  --<|
+
+  --:LOAD_ENCOUNTERS|Reads the Encounter Token into hash table Enc (name -> token data) and array EncNames
+  --~|hash;clear;Enc
+  --~|array;define;EncNames
+  --?"[&EncToken]" -eq ""|<
+  --&Raw|[*[&EncToken]:t-gmnotes]
+  --/|The GM Notes are URL encoded if the token's settings have been saved in Roll20 since the last change made by a script
+  --?[&Raw(contains,%)] -eq 1|[
+    --~Raw|string;replaceencoding;[&Raw]
+    --&Raw|[&Raw(replaceall,%28,()]
+    --&Raw|[&Raw(replaceall,%29,))]
+    --&Raw|[&Raw(replaceall,%3A,:)]
+  --]|
+  --&Raw|[&Raw(replaceall,[&LT]p>,)]
+  --&Raw|[&Raw(replaceall,[&LT]/p>,[&BR])]
+  --~|array;fromstring;Lines;[&BR];[&Raw]
+  --/|Each line is Name:TokenID#property=value#property=value|TokenID#property=value...
+  --%ln|foreach;Lines
+    --?[&ln(contains,:)] -eq 0|%
+    --h:Enc("[&ln(before,:)]")|[&ln(after,:)]
+  --%|
+  --~|array;fromkeys;EncNames;Enc
+  --~|array;sort;EncNames
+  --<|
+
+  --:SAVE_ENCOUNTERS|Writes hash table Enc back to the Encounter Token
+  --~|array;fromkeys;EncNames;Enc
+  --~|array;sort;EncNames
+  --&Out|
+  --&Sep|
+  --%sv|foreach;EncNames
+    --&Out|+[&Sep][&sv]:[:Enc("[&sv]")]
+    --&Sep|[&BR]
+  --%|
+  --!t:[&EncToken]|gmnotes:[&PO][&Out][&PC]
+  --<|
+
+  --:FIND_ENCOUNTER|Parameter: encounter name. Sets Name, Data, the array Entries and Found (1 or 0)
+  --&Name|[%1%]
+  --&Data|[:Enc("[&Name]")]
+  --&Found|1
+  --?"[&Data]" -eq "undefined" -or "[&Data]" -eq ""|[
+    --&Found|0
+    --&Message|Could not find an encounter named [b][&Name][/b] on this page.
+    --~|array;define;Entries
+    --<|
+  --]|
+  --~|array;fromstring;Entries;[&BAR];[&Data]
+  --<|
+
+  --:CLEAN_NAME|Sets Name from [&reentryval], without characters that would break the stored data or a button
+  --&Name|
+  --~Name|string;stripchars;:|#"<>{}[]%$;[&reentryval]
+  --~Name|string;trim;[&Name]
+  --<|
+
+  --:GET_TYPE|Sets ObjType to the type of object [&ID], or blank if it doesn't exist
+  --&ObjType|
+  --%ty|foreach;ObjTypes
+    --?"[*O:[&ID]:[&ty]:_id]" -eq ""|%
+    --&ObjType|[&ty]
+    --%!|
+  --%|
+  --<|
+
+  --:SAVED_LAYER|Sets Layer to the layer stored in entry [&e]. A stored GM layer means objects, as that is where Show puts it
+  --&Layer|objects
+  --?"[&e]" -inc "#layer="|[
+    --&Layer|[&e(after,#layer=)]
+    --&Layer|[&Layer(before,#)]
+  --]|
+  --?"[&Layer]" -eq "gmlayer"|&Layer;objects
+  --<|
+
+  --:BUILD_ENTRY|Sets Entry to the stored form of object [&ID]. KeepLayer is the layer to store if it is on the GM layer
+  --&Entry|[&ID]
+  --~|array;fromstring;Props;,;[&ResetProps]
+  --%pr|foreach;Props
+    --?"[&pr]" -eq "" -or "[&pr]" -eq "layer"|%
+    --/|Token references are used for graphics because object references return a blank for 0
+    --?"[&ObjType]" -eq "graphic"|[
+      --&Entry|+#[&pr]=[*[&ID]:t-[&pr]\\]
+    --]|[
+      --&Entry|+#[&pr]=[*O:[&ID]:[&ObjType]:[&pr]\\]
+    --]|
+  --%|
+  --&Layer|[*O:[&ID]:[&ObjType]:layer]
+  --?"[&Layer]" -eq "gmlayer"|&Layer;[&KeepLayer]
+  --&Entry|+#layer=[&Layer]
+  --<|
+
+  --:MOVE_TOKENS|Parameter: show or hide. Moves everything in Entries and sets MissingNote
+  --&Mode|[%1%]
+  --=Missing|0
+  --%e|foreach;Entries
+    --&ID|[&e(before,#)]
+    -->GET_TYPE|
+    --?"[&ObjType]" -eq ""|[
+      --=Missing|[$Missing.Raw] + 1
+    --]|[
+      --&Layer|gmlayer
+      --?"[&Mode]" -eq "show"|>SAVED_LAYER
+      --![&ObjType]:[&ID]|layer:[&Layer]
+    --]|
+  --%|
+  -->SET_MISSING_NOTE|
+  --<|
+
+  --:RESET_ENTRIES|Restores the saved values of everything in Entries and sets MissingNote
+  --=Missing|0
+  --%e|foreach;Entries
+    --&ID|[&e(before,#)]
+    -->GET_TYPE|
+    --?"[&ObjType]" -eq ""|[
+      --=Missing|[$Missing.Raw] + 1
+    --]|[
+      -->SAVED_LAYER|
+      --&Changes|layer:[&Layer]
+      --~|array;fromstring;Parts;#;[&e]
+      --%i|1;[@Parts(maxindex)]
+        --&Part|[@Parts([&i])]
+        --&Prop|[&Part(before,=)]
+        --&Value|[&Part(after,=)]
+        --?"[&Prop]" -eq "layer" -or "[&Prop]" -eq ""|%
+        --/|A blank position or size was never saved, and drawings may not have the property at all
+        --?"[&Value]" -eq "" -and ",left,top,width,height,rotation," -inc ",[&Prop],"|%
+        --?"[&Value]" -eq "" -and "[&ObjType]" -ne "graphic"|%
+        --&Changes|+[&BAR][&Prop]:[&Value]
+      --%|
+      --?"[&ObjType]" -eq "graphic"|[
+        --!t:[&ID]|[&Changes]
+      --]|[
+        --![&ObjType]:[&ID]|[&Changes]
+      --]|
+    --]|
+  --%|
+  -->SET_MISSING_NOTE|
+  --<|
+
+  --:UPDATE_ENTRIES|Rebuilds encounter [&Name] in Enc from its tokens' current values. Tokens that no longer exist are dropped
+  --=Missing|0
+  --&NewData|
+  --%e|foreach;Entries
+    --&ID|[&e(before,#)]
+    -->GET_TYPE|
+    --?"[&ObjType]" -eq ""|[
+      --=Missing|[$Missing.Raw] + 1
+    --]|[
+      -->SAVED_LAYER|
+      --&KeepLayer|[&Layer]
+      -->BUILD_ENTRY|
+      --&NewData|+[&BAR][&Entry]
+    --]|
+  --%|
+  -->SET_MISSING_NOTE|
+  --/|If none of the tokens exist, leave the encounter as it was
+  --?"[&NewData]" -eq ""|<
+  --h:Enc("[&Name]")|[&NewData(1)]
+  --<|
+
+  --:SET_MISSING_NOTE|Sets MissingNote from the Missing count
+  --&MissingNote|
+  --?[$Missing.Raw] -gt 0|[
+    --&MissingNote|[$Missing.Raw] of its tokens no longer exist.
+  --]|
+  --<|
+
+  --:GROUP_INIT_BUTTON|Sets InitButton to a GroupInitiative button for encounter [&Name]
+  -->FIND_ENCOUNTER|[&Name]
+  --&IDList|
+  --%e|foreach;Entries
+    --&ID|[&e(before,#)]
+    --?"[*O:[&ID]:graphic:_id]" -eq ""|%
+    --&IDList|+ [&ID]
+  --%|
+  --?[&InitPlayers] -eq 1|[
+    --~|array;pagetokens;PCs;[&PageID];pc;tprop:layer=objects
+    --%pc|foreach;PCs
+      --?"[*[&pc]:t-isdrawing]" -eq "true" -or "[&IDList]" -csinc "[&pc]"|%
+      --&IDList|+ [&pc]
+    --%|
+  --]|
+  --&InitButton|[button:Roll initiative with GroupInitiative]Group-Init::!group-init _ids[&IDList] _sort[/button]
+  --<|
+
+  --:LOAD_SETTINGS|Settings are kept in a ScriptCards stored settings group named EncounterHelper, in usersetting0 to usersetting5
+  --&ActivePage|[*G:ScriptCards:storedSettings:EncounterHelper:usersetting0]
+  --&UseGroupInit|[*G:ScriptCards:storedSettings:EncounterHelper:usersetting1]
+  --&InitPlayers|[*G:ScriptCards:storedSettings:EncounterHelper:usersetting2]
+  --&IncludeDrawings|[*G:ScriptCards:storedSettings:EncounterHelper:usersetting3]
+  --&Columns|[*G:ScriptCards:storedSettings:EncounterHelper:usersetting4]
+  --&ResetProps|[*G:ScriptCards:storedSettings:EncounterHelper:usersetting5]
+  --/|A setting that has never been saved, or was saved blank, reads as StateObjectReferenceError
+  --&NotSet|StateObjectReferenceError
+  --?"[&ActivePage]" -eq "[&NotSet]"|&ActivePage;
+  --?"[&UseGroupInit]" -eq "[&NotSet]"|&UseGroupInit;0
+  --?"[&InitPlayers]" -eq "[&NotSet]"|&InitPlayers;0
+  --?"[&IncludeDrawings]" -eq "[&NotSet]"|&IncludeDrawings;1
+  --?"[&Columns]" -eq "[&NotSet]"|[
+    --&Columns|[&DefaultColumns]
+  --]|
+  --?"[&ResetProps]" -eq "[&NotSet]"|&ResetProps;[&DefaultResetProps]
+  --<|
+
+  --:SAVE_SETTINGS|Values that match the defaults are saved blank, so changing the defaults in this script still has an effect
+  --#usersetting0|[&ActivePage]
+  --#usersetting1|[&UseGroupInit]
+  --#usersetting2|[&InitPlayers]
+  --#usersetting3|[&IncludeDrawings]
+  --?"[&Columns]" -eq "[&DefaultColumns]"|&Columns;
+  --?"[&ResetProps]" -eq "[&DefaultResetProps]"|&ResetProps;
+  --#usersetting4|[&Columns]
+  --#usersetting5|[&ResetProps]
+  --ssettings|EncounterHelper
+  --<|
+}}
