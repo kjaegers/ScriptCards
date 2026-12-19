@@ -3,6 +3,22 @@ ScriptCards Roll20 API Script Changelog
 Ideas:
 - Immediate mode variable referencing (handing variables on the back end so translation doesn't mess with the values)
 
+v 4.0.1:
+  - Code blocks can now be nested and can contain loops. Before the script runs, ScriptCards pairs each block start (--?...|[ or --]|[) with its own --]| line, so a skipped block ends at its matching --]| even when it contains other blocks. An else block (--]|[) now runs only when its own block was skipped; previously an else after a nested block could run as well.
+  - Leaving a loop early (--%!|, %! or % as a conditional or case action, or a while loop whose condition starts false) now continues after that loop's own --%| line, even when a nested loop comes first. Previously it stopped at the next --%| line, which could be an inner loop's.
+  - If a script's block starts and ends (or loop starts and ends) don't pair up, a warning is logged and that script keeps the old behavior: a skipped block ends at the next --]| line, and leaving a loop goes to the next --%| line. In that mode, a block or loop with no end line at all now logs "no end block marker found". That warning existed before but was never shown.
+  - Fixed --?cond|Label|[ (GOTO as the true action, block as the false action) skipping the lines after the label up to the next --]|. The GOTO now just jumps.
+  - Fixed --?cond|>Proc|[ (GOSUB as the true action, block as the false action) skipping the procedure's body. The procedure now runs and returns to the line after the block.
+  - Fixed a foreach loop over an empty or missing array running its body once. The body is now skipped. Previously the loop's --%| then advanced any loop running outside it, or logged "Loop end statement without an active loop".
+  - Before a script runs, ScriptCards now logs a warning, once, for problems it can find in advance. Previously most of these were reported only if the faulty line ran, and again every time it ran:
+      - a GOTO (--^), GOSUB (-->), or --? / --c action that branches to a label that isn't defined, with a hint when a label differs only in capitalization. Labels built from variables are still checked when they run.
+      - a statement with no | (it is ignored, as before)
+      - --%!|, or a % or %! action, outside any loop. Code after the first procedure is not checked, because a procedure can be called from inside a loop.
+      - a nested loop that reuses the loop variable of a loop it is inside
+  - Removed a line in the conditional (--?) code that used an undeclared variable (blockDepth). It ran for conditionals with [ as the false action, and in a strict JavaScript environment it would raise an error.
+  - Fixed string;replaceencoding not decoding parentheses (%28 and %29), and added support for colons (%3A).
+  - SC_VERSION_NUMERIC is now 400010.
+
 v 4.0.0:
   - First general (OneClick) release with Beacon sheet support. Includes all of the Beacon / D&D 2024 work from the 3.0.26 and 3.0.27 experimental builds. Enable it with --#beaconsheet|1.
   - Beacon sheet functions are now available in Roll20's default sandbox (Sandbox 1.5), so the Experimental sandbox is no longer required.
