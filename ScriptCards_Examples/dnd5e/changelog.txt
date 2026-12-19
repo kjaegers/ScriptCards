@@ -1,5 +1,43 @@
 Change Log for items in the ScriptExamples/dnd5e Folder:
 
+2026-12-19 - 5e Character Action Menu 3.9.0
+Changes since 3.8.5. Reopen the menu after updating: buttons already in chat keep running the old version.
+
+Changed:
+- Now requires ScriptCards 4.0.0 or higher (was 2.7.15). On older versions the menu shows a message asking you to update ScriptCards instead of opening. Before 4.0.0, buttons for some names with parentheses, such as "Spear (one-handed)", failed with "Attack Not Found".
+- Hit dice spent on a short rest now add the CON modifier (minimum 0 HP per die).
+- Cantrips that call for a saving throw now show the damage buttons when damageApplyScript is set to damagebuttons. Other damage modes still apply nothing for these cantrips, because they would deal the damage before the save is rolled.
+- An attack whose damage ability is set to none on the sheet (dmgattr = 0), such as an off-hand attack, no longer adds an ability modifier to damage. This replaces the 3.6.0 behavior, which treated 0 as "same as attack".
+
+Fixed - spells and cantrips:
+- Cantrips did not find their target, so they rolled against AC 0 and ignored resistances.
+- Spells with an apostrophe in the name (Hunter's Mark) failed to cast but still used a spell slot. A spell that can't be found on the sheet no longer uses a slot.
+- After a critical hit, the next saving throw spell or cantrip also did critical damage.
+- Spell critical hits doubled global damage modifiers along with the spell's dice.
+- Fixed malformed statements in spell button parsing and in flagging healing spells.
+- With ConcentrationMarkerName blank, casting a concentration spell added an empty status marker to the caster.
+
+Fixed - weapon attacks:
+- Attacks using an ability with a +0 modifier switched to DEX or STR instead.
+- The ability modifier for a weapon's second damage was never added.
+- After an attack that used ammo, later attacks without ammo also used it up.
+- Ammo in a right-hand resource was not deducted if the left-hand resource had no name.
+- Ammo names with an apostrophe were not found.
+- Critical dice on global damage modifiers were never rolled.
+
+Fixed - NPCs:
+- Saving throws that fall back to the raw ability (no save bonus on the sheet) left out the ability modifier.
+- Multiattack text was blank if it contained an apostrophe.
+- Status marker modifiers (useTokenMarkersForNPCModifiers): the attacker's roll mode, and the target's AC and resistance/immunity/vulnerability modifiers for PC weapon attacks, were ignored.
+
+Fixed - other:
+- Buttons for a character's own AM- abilities did not appear.
+- Tool checks ignored advantage and disadvantage.
+- The tool list was corrupted after changing the attack mode (N/A/D).
+- The short rest summary did not show hit dice used or HP regained.
+- Temp HP: in token-mod mode, temp HP was not removed when damage exceeded it. In scriptcards and damagebuttons modes, the temp HP bar was blanked instead of updated.
+- Silvered and magical attacks against immune targets logged loop errors to the API console.
+
 2026-09-22 - 5e Character Action Menu 3.6.0
 - Note that this release is almost entirely the work of Farsidegallery. He has made a number of improvements to the 5E CAM that are documented here:
 

@@ -1,10 +1,10 @@
 !script {{
   --/|Script Name : 5E Action Menu
-  --/|Version     : 3.8.5
-  --/|Requires SC : 2.7.15+
+  --/|Version     : 3.9.0
+  --/|Requires SC : 4.0.0+
   --/|Author      : Kurt Jaegers
   --/|Modified By : Farsidegallery
-  --&CAM_VERSION|3.8.5
+  --&CAM_VERSION|3.9.0
 
   --/|IMPORTANT NOTE: Updating this macro via the in-game editor will cause it to exhibit strange behavior. If you wish
   --/|to make settings changes, make them in an external editor (like NOTEPAD) and copy/paste the whole
@@ -487,7 +487,6 @@
     --?[&selfHandleAdvantageMode] -eq 1 -and [&currentAdvantageMode] -eq 0|&rollType;1d20
     --?[&selfHandleAdvantageMode] -eq 1 -and [&currentAdvantageMode] -eq 1|&rollType;2d20kh1
     --?[&selfHandleAdvantageMode] -eq 1 -and [&currentAdvantageMode] -eq 2|&rollType;2d20kl1
-    --?"[&ANPC_ROLLMODE]" -ne "" -and "[&TNPC_ATTACKAGAINSTMODE]" -eq ""|SKIP_NPC_ATTACK_ROLLMODE_CALC
     --?"[&ANPC_ROLLMODE]" -ne "" -and "[&TNPC_ATTACKAGAINSTMODE]" -eq ""|&rollType;[&ANPC_ROLLMODE]
     --?"[&ANPC_ROLLMODE]" -ne "" -and "[&TNPC_ATTACKAGAINSTMODE]" -eq ""|SKIP_NPC_ATTACK_ROLLMODE_CALC
     --?"[&ANPC_ROLLMODE]" -eq "" -and "[&TNPC_ATTACKAGAINSTMODE]" -ne ""|&rollType;[&TNPC_ATTACKAGAINSTMODE]
@@ -966,11 +965,12 @@
   --~emoteActionName|string;replace;);];[&emoteActionName]
   --#emotetext|[*S:t-name] uses [&emoteActionName] against [*T:t-name]
   --?[*R:attack_flag] -ne 1|
+  --&AmmoAttrName|
   --?[&requireAmmo] -eq 0|NoAmmoNeededPC_Attack
   --?"[*R:ammo]" -eq ""|NoAmmoNeededPC_Attack
   --?"[*R:ammo]" -eq "NoRepeatingAttributeLoaded"|NoAmmoNeededPC_Attack
   --~ResourceUsed|string;before;|;[*R:ammo]
-  -->FIND_REPEATING_RESOURCE|[&PcLookupCharId];[&ResourceUsed];AmmoAttrName;AmmoAttributeID;AmmoCount
+  -->FIND_REPEATING_RESOURCE|[&PcLookupCharId];"[&ResourceUsed]";AmmoAttrName;AmmoAttributeID;AmmoCount
   --?[&AmmoCount] -lt 1|_NO_AMMO_AVAILABLE
   --:NoAmmoNeededPC_Attack|
   --#title|[*R:atkname]
@@ -1021,32 +1021,32 @@
   --=attrMod|0
   --&attrName|Attr
   -->Get_Ability_Modifier|[*R:atkattr_base];attrMod;attrName
+  --?"[*R:atkattr_base]" -inc "_mod"|PC_ATK_ATTR_RESOLVED
   --?"[$attrMod.Raw]" -eq 0|[
    --?"[*R:atkattr]" -ne ""|[
-    --?"[*R:atkattr]" -ne "NoRepeatingAttributeLoaded"|-->Get_Ability_Modifier|[*R:atkattr];attrMod;attrName
+    --?"[*R:atkattr]" -ne "NoRepeatingAttributeLoaded"|>Get_Ability_Modifier;[*R:atkattr];attrMod;attrName
    --]|
   --]|
   --?"[$attrMod.Raw]" -eq 0|[
-   --?"[*R:attack_type]" -inc "Ranged"|-->Get_Ability_Modifier|dexterity_mod;attrMod;attrName
+   --?"[*R:attack_type]" -inc "Ranged"|>Get_Ability_Modifier;dexterity_mod;attrMod;attrName
    --?"[$attrMod.Raw]" -eq 0|[
-    --?"[*R:attack_type]" -inc "Melee"|-->Get_Ability_Modifier|strength_mod;attrMod;attrName
+    --?"[*R:attack_type]" -inc "Melee"|>Get_Ability_Modifier;strength_mod;attrMod;attrName
     --?"[$attrMod.Raw]" -eq 0|[
-     --?"[*R:atkrange]" -inc "/"|-->Get_Ability_Modifier|dexterity_mod;attrMod;attrName
-     --?"[$attrMod.Raw]" -eq 0|-->Get_Ability_Modifier|strength_mod;attrMod;attrName
+     --?"[*R:atkrange]" -inc "/"|>Get_Ability_Modifier;dexterity_mod;attrMod;attrName
+     --?"[$attrMod.Raw]" -eq 0|>Get_Ability_Modifier;strength_mod;attrMod;attrName
     --]|
    --]|
   --]|
+  --:PC_ATK_ATTR_RESOLVED|
   --=dmgMod|[$attrMod.Raw]
   --&dmgAttrName|[&attrName]
   -->Get_Ability_Modifier|[*R:dmgattr];dmgMod;dmgAttrName
-  --=dmg2Mod|[$attrMod.Raw]
+  --?"[*R:dmgattr]" -eq "0"|=dmgMod;0
+  --=dmg2Mod|0
   --&dmg2AttrName|[&attrName]
   -->Get_Ability_Modifier|[*R:dmg2attr];dmg2Mod;dmg2AttrName
   --?[$attrMod.Raw] -gt 0|&arString;+ + [$attrMod.Raw] [&attrName]
   --?[$attrMod.Raw] -lt 0|&arString;+ [$attrMod.Raw] [&attrName]
-  --?[$attrMod.Raw] -eq 0|[
-   -->PC_ATK_S_ABI_FALLBACK|arString
-  --]|
   --?[*R:atkmod] -gt 0|&arString;+ + [*R:atkmod] [Special]
   --?[*R:atkmod] -lt 0|&arString;+ [*R:atkmod] [Special]
   --?[*R:atkprofflag] -ne 0|&arString;+ + [*S:pb] [Prof]
@@ -1057,23 +1057,20 @@
   --&dmgroll|[*R:dmgbase]
   --?[$dmgMod.Raw] -gt 0|&dmgroll;+ + [$dmgMod.Raw] [&dmgAttrName]
   --?[$dmgMod.Raw] -lt 0|&dmgroll;+ [$dmgMod.Raw] [&dmgAttrName]
-  --?[$dmgMod.Raw] -eq 0|[
-   -->PC_ATK_S_ABI_FALLBACK|dmgroll
-  --]|
   --?[*R:dmgmod] -gt 0|&dmgroll;+ + [*R:dmgmod] [Special]
   --?[*R:dmgmod] -lt 0|&dmgroll;+ [*R:dmgmod] [Special]
   --?[*R:atkmagic] -gt 0|&dmgroll;+ + [*R:atkmagic] [Magic]
   --?[*R:atkmagic] -lt 0|&dmgroll;+ [*R:atkmagic] [Magic]
   --&dmgroll2|[*R:dmg2base]
-  --?[*R:dmg2attr] -gt 0|&dmgroll2;+ + [$dmg2Mod.Raw] [&dmg2AttrName]
-  --?[*R:dmg2attr] -lt 0|&dmgroll2;+ [$dmg2Mod.Raw] [&dmg2AttrName]
+  --?[$dmg2Mod.Raw] -gt 0|&dmgroll2;+ + [$dmg2Mod.Raw] [&dmg2AttrName]
+  --?[$dmg2Mod.Raw] -lt 0|&dmgroll2;+ [$dmg2Mod.Raw] [&dmg2AttrName]
   --?[*R:dmg2mod] -gt 0|&dmgroll2;+ + [*R:dmg2mod] [Special]
   --?[*R:dmg2mod] -lt 0|&dmgroll2;+ [*R:dmg2mod] [Special]
   --/?[*R:atkmagic] -gt 0|&dmgroll2;+ + [*R:atkmagic] [Magic]
   --/?[*R:atkmagic] -lt 0|&dmgroll2;+ [*R:atkmagic] [Magic]
   -->CAM_TargetDebugSnapshot|[&attack_target];EXEC_PC_ATTACK AC
   --=AC|[*T:ac]
-  --?"[*T:npc_ac]" -ne ""|=AC;[*T:npc_ac] [&NPC_ACMOD]
+  --?"[*T:npc_ac]" -ne ""|=AC;[*T:npc_ac] [&TNPC_ACMOD]
   -->CAM_TargetDebugWhisper|EXEC_PC_ATTACK AC used|AC=[$AC.Raw] npc_ac=[*T:npc_ac] NPC_ACMOD=[&NPC_ACMOD] damageRoutine=[&damageRoutine] applyTid=[*T:t-id]
   --?[&sendGmInfo] -eq 1|[
     --+[*R:atkname] Attack|rolled [$attackRoll] vs the target's AC[br][br]
@@ -1109,8 +1106,8 @@
   --&isAdamant|0
   --?"[*R:atkname]" -inc "Adamantine"|&isAdamant;1
   --?"[&UseResistances]" -eq 0|SKIP_CALC_DMG_MODS
-  -->CheckDamageModifiersNPC|[*T:character_id];dmgModType1;[*R:dmgtype];[&isMagical];[&isSilver];[&isAdamant];PC_GDM_RES
-  -->CheckDamageModifiersNPC|[*T:character_id];dmgModType2;[*R:dmg2type];[&isMagical];[&isSilver];[&isAdamant]
+  -->CheckDamageModifiersNPC|[*T:character_id];dmgModType1;[*R:dmgtype];[&isMagical];[&isSilver];[&isAdamant];T
+  -->CheckDamageModifiersNPC|[*T:character_id];dmgModType2;[*R:dmg2type];[&isMagical];[&isSilver];[&isAdamant];T
   --~gdmlist|array;fromstring;GDM_RES;|;[&PC_GDM_RES]
   --%gdmloop|foreach;GDM_RES
   --%|
@@ -1190,6 +1187,7 @@
 
   --~cantrip_name|string;before;|;[&reentryval]
   --~cantrip_target|string;after;|;[&reentryval]
+  --~cantrip_target|string;before;|;[&cantrip_target]
   --#whisper|
   --#emotestate|visible
   --#targettoken|[&cantrip_target]
@@ -1200,6 +1198,8 @@
   -->Find_Active_Global_Damage_Modifiers|[*S:character_id];PC_GDM_CRIT;1
   -->Find_Active_Global_Save_Modifiers|[$cantrip_target];TARGET_GSM
   --Rfind|[*S:character_id];[&cantrip_name];repeating_spell-cantrip;spellname
+  --=cantrip_crit|0
+  --~nonScale|array;indexof;NonScalingCantrips;[&cantrip_name]
   --?"[*R:spelloutput]" -eq ATTACK|PC_ATTACK_CANTRIP|PC_CARD_CANTRIP
   --=cantrip_crit|0
   --:PC_ATTACK_CANTRIP|
@@ -1247,6 +1247,8 @@
   --^PC_CARD_CANTRIP|
   --:CANTRIP_SAVE|
   --+|The target needs to make a DC [*S:spell_save_dc] [*R:spellsave] saving throw or take [$cantripDamage] [*R:spelldamagetype] damage.[br][br]
+  --/|The save negates the damage, so only offer buttons here. The auto-apply modes would deal damage before the save is rolled.
+  --?"[&damageApplyScript]" -eq "damagebuttons"|>SHOW_DAMAGE_BUTTONS;[&cantrip_target];[&hitPointsBar];[&tempHPBar];-[$cantripDamage.Raw];0;0;1
   --/&output|The [b][i][*R:spellname][/i][/b] deals [$cantripDamage] [*R:spelldamagetype] damage. 
   --/?"[*R:spellsave]" -ne ""|&output;+ The target can make a [*R:spellsave] save vs DC [*S:spell_save_dc] to negate the damage.
   --^PC_CARD_CANTRIP|
@@ -1372,7 +1374,7 @@
    --%|
    --%CamReClassLoop|foreach;CamReSegs
     --&CamReSegCur|[&CamReClassLoop]
-    --?"[&CamReSegCur]" -eq ""|^CamReClassNext|
+    --?"[&CamReSegCur]" -eq ""|CamReClassNext|
     --?"[&CamReSegCur]" -eq "Yes" -or "[&CamReSegCur]" -eq "No"|[
      --&CamReBeaconSeg|[&CamReSegCur]
      --^CamReClassNext|
@@ -1408,7 +1410,7 @@
     --]|
     --&CamSaveSp1|[&spellInfo1]
     --&CamSaveSp2|[&spellInfo2]
-    -->CAM_ParseGluedSpellHead|[&CamReSegCur]
+    -->CAM_ParseGluedSpellHead|"[&CamReSegCur]"
     --?"X[&spellInfo2]" -eq "X" -or "[&spellInfo2]" -eq ""|[
      --&spellInfo1|[&CamSaveSp1]
      --&spellInfo2|[&CamSaveSp2]
@@ -1433,8 +1435,8 @@
     --]|
     --:CamReClassNext|
    --%|
-   --?"X[&CamReSpellSeg]" -ne "X" -and "[&CamReSpellSeg]" -ne ""|-->CAM_ParseGluedSpellHead|[&CamReSpellSeg]
-   --?"X[&spellInfo2]" -eq "X" -or "[&spellInfo2]" -eq ""|-->CAM_ParseGluedSpellHead|[&CamReSeg0]
+   --?"X[&CamReSpellSeg]" -ne "X" -and "[&CamReSpellSeg]" -ne ""|>CAM_ParseGluedSpellHead;"[&CamReSpellSeg]"
+   --?"X[&spellInfo2]" -eq "X" -or "[&spellInfo2]" -eq ""|>CAM_ParseGluedSpellHead;"[&CamReSeg0]"
    --/|Positional fallback: Kurt 1|Name|tgt|slot vs glued head|tgt|slot|beacon|trailer.
    --&CamPxSeg2Lead|
    --~CamPxSeg2Lead|string;left;1;[&CamReSeg1]
@@ -1686,6 +1688,8 @@
   --:CAST_SKIP_SHADOWDARK|
   
   -->GET_AVAILABLE_SPELL_SLOTS|[&spellInfo4];castSlotAvailable
+  --Rfind|[*S:character_id];[&spellInfo2];repeating_spell-[&spellInfo1];spellname
+  --?"[*R:spellname]" -eq "NoRepeatingAttributeLoaded"|SKIP_CASTING_SLOT_CHECK
   --?[&castSlotAvailable] -le 0|NO_SLOTS_AVAILABLE
   -->DEDUCT_SPELL_SLOT|[&spellInfo4]
   --^SKIP_CASTING_SLOT_CHECK|
@@ -1722,14 +1726,14 @@
   --?"[&action_target]" -ne "NONE"|[
    --#targettoken|[&spellInfo3]
   --]|
-  --?"[*R:spellconcentration]" -inc "concentration=1" -and "[&ConcentrationMarkerName]" -ne "0"|>ADD_STATUS_MARKER;[&saveTokenID];[&ConcentrationMarkerName]
+  --?"[*R:spellconcentration]" -inc "concentration=1" -and "[&ConcentrationMarkerName]" -ne "0" -and "[&ConcentrationMarkerName]" -ne ""|>ADD_STATUS_MARKER;[&saveTokenID];[&ConcentrationMarkerName]
   --/|OGL: some heal spells (e.g. Healing Spirit) use ATTACK output with spellhealing only and blank spelldamage.
   --?"[*R:spellhealing]" -ne "" -and "[*R:spelldamage]" -eq ""|PC_CARD_SPELL
   --?"[*R:spellhealing]" -ne "" -and "[*R:spelldamage]" -eq "0"|PC_CARD_SPELL
   --?"[*R:spelloutput]" -eq ATTACK|PC_ATTACK_SPELL|PC_CARD_SPELL
 
   --:PC_ATTACK_SPELL|
-  --&spell_crit|0
+  --=spell_crit|0
   --?"[*R:spellattack]" -eq "Ranged" -or "[*R:spellattack]" -eq "Melee"|SPELL_ATTACK_ROLL|SPELL_DONE_ATTACK_ROLL
 
   --:SPELL_ATTACK_ROLL|
@@ -1765,19 +1769,18 @@
   --:SKIP_PC_SPELL_RESIST|
   
   --&damageRoll|[*R:spelldamage]
-  --?[$spell_crit] -eq 1|&damageRoll;+ [&PC_GDM_CRIT]|&damageRoll;+ [&PC_GDM]
   --&damageRoll2|[*R:spelldamage2]
 
   -->CAM_SpellCastingAbilityBonus|
   --/|Use spellhealing on the attack path only when there is no spelldamage (Guiding Bolt + Life domain may fill both).
   --&spell_heal|0
   --?"[*R:spellhealing]" -ne "" -and "[*R:spelldamage]" -eq ""|[
-   --&spell_heal;1
+   --&spell_heal|1
    -->CAM_BuildHealingDamageRoll|
    -->CAM_FinalizeHealingDamageRoll|
   --]|
   --?"[*R:spellhealing]" -ne "" -and "[*R:spelldamage]" -eq "0"|[
-   --&spell_heal;1
+   --&spell_heal|1
    -->CAM_BuildHealingDamageRoll|
    -->CAM_FinalizeHealingDamageRoll|
   --]|
@@ -1789,6 +1792,7 @@
   --:NO_UPCAST|
   --?[$spell_crit] -eq 1|&damageRoll;+ + [&damageRoll] 
   --?[$spell_crit] -eq 1|&damageRoll2;+ + [&damageRoll2] 
+  --?[$spell_crit] -eq 1|&damageRoll;+ [&PC_GDM_CRIT]|&damageRoll;+ [&PC_GDM]
   --?[$spell_crit] -eq 1|&hittag;Critical Hit!|&hittag;Hit!
   --?[$spell_crit] -eq 1|&hitdesc;critically hits|&hitdesc;hits and deals
   --?[&spell_heal] -eq 1|&hittag;[b][/b]  
@@ -1919,7 +1923,7 @@
   --^SAVING_THROW_DONE|
   --:SAVING_THROW_NPC_ABI|
   -->Get_Ability_Modifier|[&saveAbility]_mod;attrMod;attrName
-  --=SavingThrow|[&rollEquation] + [&attrName] [&GSM_VALUES]
+  --=SavingThrow|[&rollEquation] + [$attrMod.Raw] [&attrName] [&GSM_VALUES]
   --:SAVING_THROW_DONE|
   --#title|[&saveInfo1] Save
   --#leftsub|[*S:character_name]
@@ -1988,8 +1992,8 @@
   --#whisper|[&whisperTarget]
   --~toolInfo|string;split;|;[&reentryval]
   --&tool_base_roll|1d20
-  --?[&toolInfo2] e-eq "Advantage"|&tool_base_roll;2d20kh1
-  --?[&toolInfo2] e-eq "Disadvantage"|&tool_base_roll;2d20kl1
+  --?[&toolInfo2] -eq "Advantage"|&tool_base_roll;2d20kh1
+  --?[&toolInfo2] -eq "Disadvantage"|&tool_base_roll;2d20kl1
   --rfind|[*S:character_id];[&toolInfo1];repeating_tool;toolname
   --?"[*R:toolname]" -eq "NoRepeatingAttributeLoaded"|BAD_TOOL_ROLL
   --&toolattr|[*R:toolattr]_mod
@@ -2092,7 +2096,7 @@
    --&GDMDedupKey||[&GMMModName]|
    --?"[&_GDMDedupSeen]" -ninc "[&GDMDedupKey]"|[
     --&_GDMDedupSeen|+ [&GDMDedupKey]
-    --&_GDMStgCritFlag|[%3]
+    --&_GDMStgCritFlag|[%3%]
     -->_AddGDM|
    --]|
   --]|
@@ -2546,7 +2550,7 @@
   -->CAM_TokenBarExists|[%1%];[%2%];_syncTempBarExists
   --?"[&_syncTempBarExists]" -eq "1"|[
    --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|[%3%]
-   --!t:[%1%]|bar[%2%]_value|[%3%]
+   --!t:[%1%]|bar[%2%]_value:[%3%]
   --]|
   --?"X[*[%1%]:character_id]" -ne "X"|--!a:[*[%1%]:character_id]|!hp_temp:[%3%]
   --<|
@@ -2582,7 +2586,7 @@
   --/|Apply damage via ScriptCards !t TempHP path. Temp bar then HP. Same math as Alterbars TempHP.
   --:ApplyDamageScriptCardsTempHP|Parameters are tokenid;bar#;tempHPbar;amount;display (0 or 1);allow overheal (0 or 1);allow negative hp (0 or 1)
   -->ADJUST_DAMAGE_FOR_TEMP_HP|[%1%];[%3%];[%4%]
-  --?"[&_tempBarChanged]" -eq "1"|-->SYNC_TEMP_HP_BAR|[%1%];[%3%];[&_tempNewValue]
+  --?"[&_tempBarChanged]" -eq "1"|>SYNC_TEMP_HP_BAR;[%1%];[%3%];[&_tempNewValue]
   --=tempHpRemainToMain|[&_tempAdjAmount]
   --?"X[$tempHpRemainToMain]" -eq "X"|=tempHpRemainToMain;0
   --?"[$tempHpRemainToMain.Raw]" -eq 0|<
@@ -2656,10 +2660,10 @@
   --?"X[%5%]" -eq "X1"|+Applying;[%4%] HP to [*[%1%]:t-name]
   --?"[$hpDelta]" -ne "0" -and [$TempHPDrainedNum] -gt 0|[
    --?[$hpDelta] -lt 0|[
-    --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|[$hpDelta.Raw] bar[%3%]_value|-[$TempHPDrained.Raw]
+    --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|[$hpDelta.Raw] bar[%3%]_value|-[$TempHPDrainedNum.Raw]
     --^ApplyDamageTokenmodTempHP_Done|
    --]|
-   --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|+[$hpDelta.Raw] bar[%3%]_value|-[$TempHPDrained.Raw]
+   --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|+[$hpDelta.Raw] bar[%3%]_value|-[$TempHPDrainedNum.Raw]
    --^ApplyDamageTokenmodTempHP_Done|
   --]|
   --?"[$hpDelta]" -ne "0"|[
@@ -2670,7 +2674,7 @@
    --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|+[$hpDelta.Raw]
    --^ApplyDamageTokenmodTempHP_Done|
   --]|
-  --@token-mod|_ignore-selected _ids [%1%] _set bar[%3%]_value|-[$TempHPDrained.Raw]
+  --@token-mod|_ignore-selected _ids [%1%] _set bar[%3%]_value|-[$TempHPDrainedNum.Raw]
   --:ApplyDamageTokenmodTempHP_Done|
   --<|
 
@@ -2764,7 +2768,7 @@
   --:_IsResourceClass| --&[%3%]|class_resource_name --&[%4%]|class_resource --&[%5%]|[*[%1%]:class_resource] --<|
   --:_IsResourceOther| --&[%3%]|other_resource_name --&[%4%]|other_resource --&[%5%]|[*[%1%]:other_resource] --<|
   --:_IsResourceLeft| --&[%3%]|[*R:resource_left_name]  --&[%4%]|[*R>resource_left] --&[%5%]|[*S:[*R>resource_left]]    --<|  
-  --:_IsResourceRight| --&[%3%]|[*R:resource_left_name] --&[%4%]|[*R>resource_right] --&[%5%]|[*S:[*R>resource_right]] --<|
+  --:_IsResourceRight| --&[%3%]|[*R:resource_right_name] --&[%4%]|[*R>resource_right] --&[%5%]|[*S:[*R>resource_right]] --<|
 
   --:_NO_AMMO_AVAILABLE|
   --#whisper|
@@ -2924,8 +2928,8 @@
     --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 0|>IsImmune;[%2%]
     --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 0|FINISH_IMMUNE_CHECK
     --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 1 -and "[&Immunes[&ImmuneLoop]]" -inc "adamantine" -and [%6%] -eq 1|FINISH_IMMUNE_CHECK
-    --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 1 -and "[&Immunes[&ImmuneLoop]]" -inc "silver" -and [%5%] -eq 1|>FINISH_IMMUNE_CHECK;[%2%]
-    --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 1 -and "[&Immunes[&ImmuneLoop]]" -inc "magical" -and [%4%] -eq 1|>FINISH_IMMUNE_CHECK;[%2%]
+    --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 1 -and "[&Immunes[&ImmuneLoop]]" -inc "silver" -and [%5%] -eq 1|FINISH_IMMUNE_CHECK
+    --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]" -and [&hasModifier] -eq 1 -and "[&Immunes[&ImmuneLoop]]" -inc "magical" -and [%4%] -eq 1|FINISH_IMMUNE_CHECK
     --?"[&Immunes[&ImmuneLoop]]" -inc "[%3%]"|>IsImmune;[%2%]
     --:FINISH_IMMUNE_CHECK|
   --%|
@@ -3102,7 +3106,7 @@
 
   --:REPORT_BAD_SC_VERSION|
   --#whisper|self
-  --+NOTE|This version of the 5E Character action Menu requires ScriptCards version 2.6.6b or higher. Please update your SC installation.
+  --+NOTE|This version of the 5E Character action Menu requires ScriptCards version 4.0.0 or higher. Please update your SC installation.
   --X|
 
   --:REPORT_MULTIPLE_SELECTED_TOKEN|
@@ -3143,8 +3147,8 @@
 
   --:SPEND_HIT_DIE|
   --?[*S:hit_dice] -lt 1|CONTINUE_SHORT_RESTING
-  --=HitDieRoll|1d[*S:hitdietype]
-  --=HitDiceUsed|[$HitDiceUsed] + 1
+  --=HitDieRoll|1d[*S:hitdietype] + [*S:constitution_mod] [CON] {MIN:0}
+  --=hitDiceUsed|[$hitDiceUsed] + 1
   --=hitpointsRegained|[$hitpointsRegained] + [$HitDieRoll]
   --=NewHitPoints|[*S:hp] + [$HitDieRoll] {MAX:[*S:hp^]}
   --&hitDieRolls|+[$HitDieRoll][&SPACE]
@@ -3290,9 +3294,7 @@
    --?"X[&abilName]" -eq "X"|DACA_ABIL_NEXT
    --?"[&abilName]" -eq ""|DACA_ABIL_NEXT
    --?"[&abilName]" -eq "false"|DACA_ABIL_NEXT
-   --~_dacaAbilId|system;findability;[%1%];[&abilName]
-   --?"[&_dacaAbilId]" -eq "AbilityNotFound"|DACA_ABIL_NEXT
-   --&_muleBtnPiece|[button][&abilName(replaceall,-, )]::~[%1]|[&abilName][/button][&SPACE]
+   --&_muleBtnPiece|[button][&abilName(replaceall,-, )]::~[%1%]|[&abilName][/button][&SPACE]
    --&DACA_BUTTONS|+[&_muleBtnPiece]
    --:DACA_ABIL_NEXT|
   --%|
@@ -3437,7 +3439,8 @@
     --&ActionName|[&ActionName(replace,),-!rpar!-)]
     --&ActionName|[&ActionName(replace,+,-!plus!-)]
     --/|5E SPECIFIC START 
-    --?"[&DisplayName(contains,Multiattack)]" -eq 1|>SHOW_MULTIATTACK;[:BuiltButtonHash("[&DisplayName]_description")]
+    --&_maDesc|[:BuiltButtonHash("[&DisplayName]_description")]
+    --?"[&DisplayName(contains,Multiattack)]" -eq 1|>SHOW_MULTIATTACK
     --?"[&DisplayName(contains,Multiattack)]" -eq 1|AM_LIST_CONTINUE
     --?"[%8%]" -eq "0"|SKIP_BUTTON_LIST_SPELL_CHECK
     --&keepSpell|N
@@ -3621,11 +3624,11 @@
       --?[&testMule] -ne "AbilityNotFound"|SPELL_BUTTON_MULE
       --?"[:BuiltButtonHash("[&spellloop]_spelloutput")]" -eq ATTACK|SPELL_BUTTON_GENERATE_WITH_TARGET
       --?"[:BuiltButtonHash("[&spellloop]_spellhealing")]" -ne ""|SPELL_BUTTON_GENERATE_WITH_TARGET
-      -->CAM_SpellBtnApplyBeaconQuery|[&spellloop]
+      -->CAM_SpellBtnApplyBeaconQuery|"[&spellloop]"
       --&AM_BUTTON_LIST|+[rbutton][&DisplayName]::[%4%];[&LevelString][&spellloop]|NONE[&thisSlotString][&thisBeaconString][&CamSpellReentryTrailer][/rbutton][&SPACE]
       --^SPELL_BUTTON_END_GENERATE|
       --:SPELL_BUTTON_GENERATE_WITH_TARGET|
-      -->CAM_SpellBtnApplyBeaconQuery|[&spellloop]
+      -->CAM_SpellBtnApplyBeaconQuery|"[&spellloop]"
       --&AM_BUTTON_LIST|+[rbutton][&DisplayName]::[%4%];[&LevelString][&spellloop]|[&targetString][&thisSlotString][&thisBeaconString][&CamSpellReentryTrailer][/rbutton][&SPACE]
       --^SPELL_BUTTON_END_GENERATE|
       --:SPELL_BUTTON_MULE|
@@ -3651,7 +3654,7 @@
     --<|
 
   --:SHOW_MULTIATTACK|description
-  --+Multiattack|[%1%] [br][br]
+  --+Multiattack|[&_maDesc] [br][br]
   --<|
 
   --/|Warlock pact slot picker: pact level only (no upcast), plus As Ritual on the ritual string.
@@ -3689,6 +3692,7 @@
   --&advantageMenu|[&QB]Roll Type?|Normal|Advantage|Disadvantage[&QE]
   --&skillMenu|[&QB]Skill to roll?|Acrobatics|Animal Handling,animal_handling|Arcana|Athletics|Deception|History|Insight|Intimidation|Investigation|Medicine|Nature|Perception|Performance,performance|Persuasion|Religion|Sleight of Hand,sleight_of_hand|Stealth|Survival[&QE]
   --=ToolCount|0
+  --&toolMenu|
     --RFirst|[*S:character_id];repeating_tool
   --:reptoollist|
   --?"[*R:toolname]" -eq "NoRepeatingAttributeLoaded"|endToolMenu
@@ -4158,7 +4162,7 @@
   --X|  
 
   --:CHECK_VERSION_INFO|
-  --/?"[&SC_VERSION_NUMERIC]" -eq "" -or "[&SC_VERSION_NUMERIC]" -lt 207150|REPORT_BAD_SC_VERSION
+  --?"[&SC_VERSION_NUMERIC]" -eq "" -or "[&SC_VERSION_NUMERIC]" -lt 400000|REPORT_BAD_SC_VERSION
   --<|
 
 --:RESET_RESOURCES_ON_REST|CharacterID;RestType (S or L);Report? (y or n)
