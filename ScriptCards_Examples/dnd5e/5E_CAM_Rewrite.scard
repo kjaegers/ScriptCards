@@ -1,0 +1,2380 @@
+!script {{
+  --/|Script Name : 5E Action Menu (rewrite)
+  --/|Version     : 4.0.0
+  --/|Requires SC : 4.0.0+
+  --/|Author      : Kurt Jaegers
+  --/|Modified By : Farsidegallery
+  --&CAM_VERSION|4.0.0
+
+  --/|IMPORTANT NOTE: Updating this macro via the in-game editor will cause it to exhibit strange behavior. If you wish
+  --/|to make settings changes, make them in an external editor (like NOTEPAD) and copy/paste the whole
+  --/|macro into the Roll20 editor.
+
+  --/|Description : This script can be used with either a PC or NPC selected. It will generate an action menu with clickable
+  --/|buttons to execute character actions and cast spells. The menu is whispered to the player executing the
+  --/|script, while the results of clicking the action buttons are displayed in general chat.
+
+  --/|This is a rewrite of the 5E Character Action Menu (3.9.0) for speed. Each menu section is read from the character
+  --/|sheet in one pass instead of one attribute lookup per row, mule characters are read once per menu, and the
+  --/|button payloads were simplified. Buttons from menus drawn by older versions of the script keep working until
+  --/|the menu is opened again, because a reentrant button always runs the copy of the script that drew it.
+
+  --/|Includes the optional "ActionMenuAddons" library if it is being used
+  +++ActionMenuAddons+++
+  --&UseAddons|0
+  -->LibAMA_CHECK_FOR_LIBRARY|UseAddons
+
+  --/|=========================================================================================================
+  --/|Settings Area - Customize the behavior of the script here
+
+  --&hitPointsBar|1                 --/|What bar do you use for representing hit points for damage application?
+  --&tempHPBar|4                    --/|Token bar # for temporary HP (used when UseTempHP is 1). If the bar is empty, the sheet's hp_temp is used.
+  --&UseTempHP|0                    --/|1 = deplete temporary HP before HP. 0 = HP bar only.
+  --&AllowNegativeHP|0              --/|1 = HP may go below 0 after damage. 0 = clamp at 0.
+  --&skipPreppedSpellsCheck|0       --/|If set to 1, show all known spells for PCs. Otherwise (default) show prepared spells only
+  --&skipNPCPrepCheck|1             --/|If set to 1 (Default), show all known spells for NPCs. Otherwise show prepared spells only
+  --&trackPCSpellSlots|1            --/|If set to 1, available spell slots will be tracked/used.
+  --&showPCSpellSlotList|1          --/|If set to 1, a section on the menu will show available spell slots (if the character has them)
+  --&requireAmmo|1                  --/|If set to 1, ammo will be required for items that have defined ammo. Create a resource matching the Ammo name
+  --&showPCSkillsAndSaves|1         --/|Show saving throw and skill check buttons for PCs (set to 0 to hide)
+  --&showNPCSkillsAndSaves|1        --/|Show saving throw and skill check buttons for NPCs (set to 0 to hide)
+  --&showCharacterSummary|1         --/|Show a line of summary information at the top of the Action Menu. Set to 0 to disable
+  --&showGlobalModifierButtons|1    --/|Show global modifiers (attack, damage, AC, save, skill) buttons and allow players to toggle them on/off. Set to 0 to hide
+  --&showBonusActionsAndReactions|1 --/|Show Bonus Actions and Reactions for characters. Set to 0 to disable
+  --&showPCFeats|1                  --/|Show Traits/Feats for PCs (after Reactions, before Cantrips). Set to 0 to disable
+  --&UseResistances|1               --/|If set to 1, damage immunity, vulnerability, and resistance will be included in damage rolls. Resistance calc requires the target character
+  --/|                                  sheet (PC or NPC) to have npc_resistances, npc_immunities, and/or npc_vulnerabilities populated with the relevant damage types.
+  --&UseFailTables|0                --/|If set to 1, natural 1 attack rolls use the rollable fail tables configured below. Any other value uses a simple critical-fail message only.
+  --&FailTableMelee|   --/|Full Roll20 rollable table name for melee weapon attack critical fails (natural 1). Leave blank to skip fail tables for melee attacks.
+  --&FailTableRanged|  --/|Full Roll20 rollable table name for ranged weapon attack critical fails (natural 1). Leave blank to skip fail tables for ranged attacks.
+  --&FailTableSpell|   --/|Full Roll20 rollable table name for spell attack critical fails (natural 1). Leave blank to skip fail tables for spell attacks.
+  --&CamBeaconMarkerName|0    --/|Beacon of Hope on OGL heals: 0 = ask with a query on the spell button. Non-zero = token marker tag that means the target is under Beacon of Hope.
+  --&ConcentrationMarkerName|      --/|Roll20 token marker tag added to the caster when a concentration spell is cast. Leave blank (or 0) to skip.
+  --&ReportResourceReset|y          --/|y = list the resources that were reset by a rest
+
+  --/|Defaults: 1 for title buttons, 0 for icongraphic and "white-on-black" for icon set. These control how and if some text/images
+  --/|            on the Action Menu are replaced with icons from game-icons.net, hosted on my github. In particular, the
+  --/|            TitleButtons setting replaces the emoji's previously used in the title area for settings, short rest, and long rest.
+  --/|            the IconsGraphics setting (if 1) replaces "AC", "HP", and "Speed" in the character summary with icons.
+  --/|            The type of icons used outside the title area are determined by the IconsSet - white (white on transparent),
+  --/|            black (black on transparent), or white-on-black.
+  --&useGameIconsGraphicsForTitleButtons|1
+  --&useGameIconsGraphics|0
+  --&gameIconsSet|white-on-black
+
+  --/|If you create a "spell mule" character and put its name here, it's ability list will be checked for
+  --/|abilities that match the name of each spell found on PCs and NPCs. If a match is found, the button that is
+  --/|created for that spell will be a sheet-button for that ability instead of a reentrant button back to
+  --/|this script for generic processing. This lets you define "special case" macros for non-standard spells.
+  --/|The name of the ability on the spell mule must match the spell name with spaces replaced by hyphens (case sensitive)
+  --&spellmulename|Spell_Mule
+
+  --/|If you create a "shared macro mule" character and put its name here, you can define macros to be used
+  --/|generally in your game and a can include a list of macros in a character ability on each character called
+  --/|AMLIST that lists each of the mule's abilities that buttons should be created for the in the custom actions section.
+  --&sharedmacromulename|Macro_Mule
+
+  --/|If you create a mule character and put its name here, you can define macros for NPC Actions, Bonus Actions and Reactions.
+  --/|The name matching rules are the same as those for the Spell Mule. PC Traits/Feats also check this mule after the PC mule.
+  --&sharednpcmacromulename|NPCAbility_Mule
+
+  --/|=========================================================================================================
+  --/| PC ABILITY MULE - TRAITS/FEATS WITH A COLON IN THE NAME (read before naming mule abilities)
+  --/| Roll20 sheet buttons break when the piped ability name contains ":". For traits like
+  --/| "Channel Divinity: Turn Undead", the menu button still shows the full trait name, but the ability on
+  --/| this mule must be named ONLY the text after the colon, e.g. "Turn-Undead" (or "Turn Undead").
+  --/|=========================================================================================================
+  --/|If you create a mule character and put its name here, you can define macros for PC attacks/actions, Feats, and Bonus Action / Reaction trait buttons.
+  --/|Set to none to skip mule lookup for PC attacks and traits.
+  --&pcabilitymulename|PCAbility_Mule
+
+  --/|=========================================================================================================
+  --/| More generalized settings. You may not need to change these.
+
+  --&UseNamedCharacterSettings|0        --/|Set to "1" to enable loading of settings information from a saved format named after the character (case sensitive)
+  --&sendGmInfo|0                       --/|If this value is set to 1, attack rolls will have the target's numeric AC value hidden
+  --&AllNPCActionsToSender|0            --/|If this value is set to 1, NPC results will be whispered to the sender only and not displayed to everyone
+  --&damageApplyScript|damagebuttons    --/|Set this to either "scriptcards", "token-mod", "alterbars", "damagebuttons" or anything else to not apply damage
+  --&whisperDamageButtonsToDM|1         --/|If using "damagebuttons" and this is set to 1, the damage buttons will be whispered to the DM instead of being added to the card
+  --&whisperDamageButtonResultsToDM|1   --/|If using "damagebuttons" for damage and this value is 1, the DM is whispered a message about damage application
+  --&selfHandleAdvantageMode|1          --/|If set to 1, the Action Menu will include advantage/normal/disadvantage toggles (and won't use the character sheet toggle)
+  --&defaultAdvantageMode|0             --/|Used with SelfHandleAdvantageMode. 0=Normal, 1=Advantage, 2=Disadvantage
+  --&showAdvantageModeText|0            --/|Used with SelfHandleAdvantageMode. 0=Button color coding only. 1=Show "Normal", "Advantage", "Disadvantage" text
+  --&EnablePerCharacterConfiguration|1  --/|If set to 1, the Action Menu will create an attribute on the character sheet the first time it is executed for a character. It will then use it to generate a configuration menu to allow players to enable/disable some features
+  --&DetectPlayersToken|1               --/|If set to a non-zero value, the script will attempt to resolve a character for a player that runs it without a selected token
+  --&ShowRestButtons|1                  --/|If set to 1, rest buttons will be shown in the title bar
+  --&Template|none                      --/|If you wish to use Keith Curtis' SuperNotes templates, put the template name here
+  --&DisplayButtonsForAMAbilities|1     --/|If set to 1, the menu will include custom buttons defined on characters that include the "AM-" prefix in their names.
+  --&UseEmojisToReplaceText|0           --/|If set to 1, emojis will be used in place of text in some places
+
+  --/|Adjusting these values will allow you to customize the padding around the action buttons. The default for Roll20 is 5px. The Action
+  --/|menu uses slightly smaller buttons for actions and very small padding for global modifier and advantage mode toggle buttons.
+  --&defaultButtonPadding|3px
+  --&smallButtonPadding|2px
+  --&bodyFontSize|12
+  --&smallFontSize|11
+
+  --/|List spells here, separated by semicolons, that should be kept in the PC Attacks display with "[After Cast]" appended to them
+  --~|array;define;SpellsToKeepWithSuffix;Spiritual Weapon;Scorching Ray
+
+  --/|List cantrips here, separated by semicolons, that do not scale with level (they get a repeat button instead)
+  --~|array;define;NonScalingCantrips;Eldritch Blast
+
+  --/|List spells here, separated by semicolons, that should be kept in the PC Attacks display with no suffix appended to them
+  --~|array;define;SpellsToKeepNoSuffix;
+
+  --#functionbenchmarking|0             --/|If set to 1, the console will show performance info after the script is run
+
+  --/|NOTE: This section is experimental and needs further testing. Setting "statusmod_MARKERNAME" allows you to define modifiers that will be applied
+  --/|to NPCs based on the status markers active on the NPC. The following modifiers are supported:
+  --/| attack:value        (use +X [Desc] to provide a value and description, Can be -X as well)
+  --/| damage:value        (use +X [Desc] to provide a value and description, Can be -X as well)
+  --/| rollmode:mode       (use d for disadvantage, a for advantage, n for normal) - the marked NPC's own attacks
+  --/| attackermode:mode   (use d for disadvantage, a for advantage, n for normal) - attacks made against the marked token
+  --/| ac:value            (use +X [Desc] to provide a value and description, Can be -X as well)
+  --/| resist:dmgtypes     (use - to separate damage types, ex bludgeoning-slashing-piercing)
+  --/| immune:dmgtypes     (use - to separate damage types, ex bludgeoning-slashing-piercing)
+  --/| vuln:dmgtypes       (use - to separate damage types, ex bludgeoning-slashing-piercing)
+
+  --/|For the status marker mods to work, you will need to set this to 1 and edit/create some modifiers. The items here are just samples.
+  --&useTokenMarkersForNPCModifiers|0
+  --&statusmod_snail|rollmode:d
+  --&statusmod_fist|resist:bludgeoning-piercing-slashing
+  --&statusmod_red|damage:+20 [Strong]
+  --&statusmod_overdrive|attack:+2 [Haste]
+  --&statusmod_tread|ac:-2 [Prone]
+
+  --/|End Settings Area
+  --/|=========================================================================================================
+
+  --/|=========================================================================================================
+  --/|Action Menu Addons Settings (used only when the ActionMenuAddons library is installed)
+  --&PCPostSpellCastFunction|
+  --&PCPostCantripCastFunction|
+  --&PCPostAttackFunction|
+  --&NPCPostAttackFunction|
+  --&UseAMASpellCastCheck|0
+  --&UseAMAShadowdarkSystem|0
+  --?"[&UseAddons]" -ne "1"|CAM_SKIP_ADDON_SETTINGS
+  --&PCPostSpellCastFunction|_LibAMA_SpellFumbleOrCrit
+  --&PCPostCantripCastFunction|_LibAMA_SpellFumbleOrCrit
+  --&PCPostAttackFunction|
+  --&NPCPostAttackFunction|
+  --&UseAMASpellCastCheck|1
+  --&UseAMAShadowdarkSystem|0
+  --?"[&UseAMAShadowdarkSystem]" -eq "1"|&skipPreppedSpellsCheck;1
+  --?"[&UseAMAShadowdarkSystem]" -eq "1"|&showPCSpellSlotList;0
+  --:CAM_SKIP_ADDON_SETTINGS|
+  --/|=========================================================================================================
+
+  --?"[&SC_VERSION_NUMERIC]" -eq "" -or "[&SC_VERSION_NUMERIC]" -lt 400000|REPORT_BAD_SC_VERSION
+
+  --/|Find the token: the one selected token, or (if allowed) the only token on the page this player controls.
+  --&saveTokenID|
+  --&_selCount|[@SC_SelectedTokens(length)]
+  --?"[&_selCount]" -eq "undefined array"|&_selCount;0
+  --?[&_selCount] -gt 1|REPORT_MULTIPLE_SELECTED_TOKEN
+  --?[&_selCount] -eq 1|CAM_USE_SELECTED_TOKEN
+  --?"[&DetectPlayersToken]" -eq "0" -or "[&SendingPlayerIsGM]" -eq "1"|REPORT_NEED_SELECTED_TOKEN
+  -->GET_CONTROLLED_TOKENS_FROM_PAGETOKENS|saveTokenID
+  --?"[&saveTokenID]" -eq ""|REPORT_NO_TOKENS_ON_PAGE
+  --?"[&saveTokenID]" -inc ","|REPORT_MULTIPLE_POSSIBLE_TOKENS
+  --^CAM_HAVE_TOKEN|
+  --:CAM_USE_SELECTED_TOKEN|
+  --&saveTokenID|[@SC_SelectedTokens(0)]
+  --:CAM_HAVE_TOKEN|
+
+  --/|Give the script a reentrant name based on the selected token id so we can have multiple instances at the same time
+  --#reentrant|CharacterAction [&saveTokenID]
+  --&QB|? --&QB|+{ --&QE|}
+  --&TB|& --&TB|+# --&TB|+64 --&TB|+; --&TB|+{
+  --&BED|& --&BED|+# --&BED|+128719;
+  --&CLOCK|& --&CLOCK|+# --&CLOCK|+128336;
+  --&GEAR|& --&GEAR|+# --&GEAR|+x2699;
+  --&SPACE|X X --&SPACE|[&SPACE(1,1)]
+  --&NB|& --&NB|+nbsp --&NB|+;
+  --&obrac|[ --&cbrac|]
+  --&TargetSuffix|[&TB]target|token_id}
+
+  --&ShortRestImage|[&CLOCK]
+  --&LongRestImage|[&BED]
+  --&SettingsImage|[&GEAR]
+  --&RepeatImage|Repeat
+  --&ACImage|[b]AC:[&NB][/b]
+  --&HPImage|[b]HP:[&NB][/b]
+  --&SpeedImage|[b]Speed:[&NB][/b]
+  --&SkillCheckImage|Skill
+  --&ToolCheckImage|Tool
+  --&SavingThrowImage|Save
+
+  --/|Useful Emoticons
+  --&emoSpeed|& --&emoSpeed|+# --&emoSpeed|+9193;
+  --&emoHeart|& --&emoHeart|+# --&emoHeart|+129505;
+  --&emoShield|[img width=25 height=25]https://s3.amazonaws.com/files.d20.io/images/30/JAFfatM7Ius91Eg4uPBY6w/icon.png?1575370642[/img]
+  --&gameIconsBasePath|https://raw.githubusercontent.com/kjaegers/game-icons/master/transparent/
+  --?[&useGameIconsGraphicsForTitleButtons] -eq 0|SKIP_GAME_ICONS_FOR_TITLES
+  --&ShortRestImage|[img width=15 height=15][&gameIconsBasePath]white/meditation.png[/img]
+  --&LongRestImage|[img width=15 height=15][&gameIconsBasePath]white/night-sleep.png[/img]
+  --&SettingsImage|[img width=15 height=15][&gameIconsBasePath]white/cog.png[/img]
+  --&RepeatImage|[img width=15 height=15][&gameIconsBasePath]white/anticlockwise-rotation.png[/img]
+  --:SKIP_GAME_ICONS_FOR_TITLES|
+  --?[&useGameIconsGraphics] -eq 0|SKIP_GAME_ICONS
+  --&ACImage|[img width=20 height=20][&gameIconsBasePath][&gameIconsSet]/shield.png[/img][&NB]
+  --&HPImage|[img width=20 height=20][&gameIconsBasePath][&gameIconsSet]/health-normal.png[/img][&NB]
+  --&SpeedImage|[img width=20 height=20][&gameIconsBasePath][&gameIconsSet]/walk.png[/img][&NB]
+  --:SKIP_GAME_ICONS|
+
+  --/|Style information for the action menu and subsequent cards. These attempt to somewhat simulate the 5E style
+  --#bodyfontface|Helvetica
+  --#oddrowfontcolor|#290000
+  --#evenrowfontcolor|#290000
+  --#bodyfontsize|[&bodyFontSize]px
+  --#buttonfontsize|10px
+  --#buttonbackground|rgba(103,34,35,1); display:inline-block;
+  --#buttonfontface|Tahoma
+  --#titlecardbackgroundcolor|#672223
+  --#titlefontcolor|#fffebd
+  --#titlefontsize|1.5em
+  --#titlefontshadow|0
+  --#oddrowbackground|#b3ab96
+  --#evenrowbackground|#b3ab96
+  --#subtitlefontcolor|#fffebd
+  --#tablebgcolor|#fffebd
+  --#lineheight|10pt
+  --#buttonpadding|[&defaultButtonPadding]
+  --#overridetemplate|[&Template]
+  --&GAM_Button_Active_Color|009900
+  --&GAM_Button_Inactive_Color|672223
+
+  --/|Only the player who opened the menu may use its buttons (see YOU_CANNOT_DO_THAT)
+  --&AMOriginalSendingPlayer|[&SendingPlayerID]
+  --#whisper|self
+  --#sourcetoken|[&saveTokenID]
+
+  --/|Validate the token: it must represent a character with a 5E sheet (npc attribute of 0 or 1)
+  --&AMCharacterId|[*S:character_id]
+  --?"[&AMCharacterId]" -eq ""|REPORT_INVALID_ACTION_MENU_TOKEN
+  --?"[*S:character_name]" -eq "AoEControlToken"|REPORT_INVALID_ACTION_MENU_TOKEN
+  --&AMIsNPC|[*S:npc]
+  --?"[&AMIsNPC]" -ne "1" -and "[&AMIsNPC]" -ne "0"|REPORT_INVALID_ACTION_MENU_TOKEN
+
+  --?"[&UseNamedCharacterSettings]" -ne "1"|CAM_SKIP_NAMED_SETTINGS
+  --lsettings|[*S:character_name]
+  --:CAM_SKIP_NAMED_SETTINGS|
+
+  --/|How damage and healing are applied. damageApplyMethod is scriptcards, token-mod, alterbars or none.
+  --&damageApplyMethod|[&damageApplyScript]
+  --?"[&damageApplyScript]" -eq "damagebuttons"|&damageApplyMethod;scriptcards
+  --?"[&damageApplyMethod]" -ne "scriptcards" -and "[&damageApplyMethod]" -ne "token-mod" -and "[&damageApplyMethod]" -ne "alterbars"|&damageApplyMethod;none
+  --&damageRoutine|CAM_APPLY_HP
+  --?"[&damageApplyScript]" -eq "damagebuttons"|&damageRoutine;SHOW_DAMAGE_BUTTONS
+
+  --/|Class levels (read once; reentry keeps them). Multiclass entries only count when their flag is 1.
+  -->CAM_LOAD_CLASS_LEVELS|
+
+  --/|Per-character settings
+  --&CAM_DefaultSettings|$SGAM1$$SGDM1$$SGSM1$$SGMB1$$SSAS1$$SGCM1$$SGKM1$$SHRB1$
+  --&perCharacterOptions|[&CAM_DefaultSettings]
+  --?"[&EnablePerCharacterConfiguration]" -ne "1"|CAM_SETTINGS_LOADED
+  --&_pcs|[*S:5ECAM_SETTINGS]
+  --?"[&_pcs]" -eq "" -or "[&_pcs]" -eq "undefined"|CAM_WRITE_DEFAULT_SETTINGS
+  --&perCharacterOptions|[&_pcs]
+  --^CAM_SETTINGS_LOADED|
+  --:CAM_WRITE_DEFAULT_SETTINGS|
+  --!a:[&AMCharacterId]|!5ECAM_SETTINGS:[&CAM_DefaultSettings]
+  --:CAM_SETTINGS_LOADED|
+
+  --/|=========================================================================================================
+  --/|Draw the menu. Toggle buttons come back here to redraw it.
+  --:MENU_REDRAW|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#leftsub|Action Menu
+  --?"[&EnablePerCharacterConfiguration]" -eq "1"|&_ls;Action Menu [rbutton][&SettingsImage]::DISPLAY_CHARACTER_CONFIG_MENU[/rbutton]|&_ls;Action Menu
+  --#leftsub|[&_ls]
+  --?"[&AMIsNPC]" -eq "1" -or "[&ShowRestButtons]" -ne "1" -or "[&perCharacterOptions]" -inc "$SHRB0$"|CAM_SKIP_REST_BUTTONS
+  --#rightsub|Rest: [rbutton][&ShortRestImage]::DO_SHORT_REST[/rbutton][rbutton][&LongRestImage]::DO_LONG_REST[/rbutton]
+  --:CAM_SKIP_REST_BUTTONS|
+
+  -->BuildCharacterSummary|
+  --?"[&showCharacterSummary]" -ne "1" -or "[&perCharacterOptions]" -inc "SCS0"|CAM_SKIP_SUMMARY
+  --?"[&AMIsNPC]" -eq "1"|CAM_NPC_SUMMARY
+  --+|[c][F[&smallFontSize]][&CharSummaryText][/F][/c]
+  --^CAM_SKIP_SUMMARY|
+  --:CAM_NPC_SUMMARY|
+  --+|[&CharSummaryText]
+  --:CAM_SKIP_SUMMARY|
+
+  --/|Advantage mode toggles
+  --&AdvModeText|
+  --?"[&selfHandleAdvantageMode]" -ne "1"|CAM_ADV_DONE
+  --?"[&currentAdvantageMode]" -eq ""|&currentAdvantageMode;[&defaultAdvantageMode]
+  --&_mode|
+  --?"[&showAdvantageModeText]" -ne "1"|CAM_ADV_COLORS
+  --C[&currentAdvantageMode]|0:&_mode; Normal|1:&_mode; Advantage|2:&_mode; Disadvantage
+  --:CAM_ADV_COLORS|
+  --&nbuttoncolor|#[&GAM_Button_Inactive_Color]
+  --&abuttoncolor|#[&GAM_Button_Inactive_Color]
+  --&dbuttoncolor|#[&GAM_Button_Inactive_Color]
+  --C[&currentAdvantageMode]|0:&nbuttoncolor;#[&GAM_Button_Active_Color]|1:&abuttoncolor;#[&GAM_Button_Active_Color]|2:&dbuttoncolor;#[&GAM_Button_Active_Color]
+  --#buttonpadding|[&smallButtonPadding]
+  --&AdvModeText|[r][b]Attack Mode:[/b] [&_mode][rbutton:#FFFFFF:[&nbuttoncolor]]N::SET_ADV_MODE;0[/rbutton][rbutton:#FFFFFF:[&abuttoncolor]]A::SET_ADV_MODE;1[/rbutton][rbutton:#FFFFFF:[&dbuttoncolor]]D::SET_ADV_MODE;2[/rbutton][/r]
+  --#buttonpadding|[&defaultButtonPadding]
+  --:CAM_ADV_DONE|
+
+  --/|Skill checks, tool checks and saving throws
+  --&savesAndSkills|
+  --?"[&perCharacterOptions]" -inc "$SSAS0$"|CAM_SAS_DONE
+  --?"[&AMIsNPC]" -eq "1" -and "[&showNPCSkillsAndSaves]" -ne "1"|CAM_SAS_DONE
+  --?"[&AMIsNPC]" -ne "1" -and "[&showPCSkillsAndSaves]" -ne "1"|CAM_SAS_DONE
+  -->BUILD_SAVES_AND_SKILLS_BUTTONS|
+  --:CAM_SAS_DONE|
+
+  --?"[&AMIsNPC]" -eq "1"|NPC_MENU
+
+  --/|=========================================================================================================
+  --/|PC menu
+  --#buttonpadding|[&smallButtonPadding]
+  --+|[t width='100%'][tr][td align=left][&savesAndSkills][/td][td align=right][&AdvModeText][/td][/tr][/t][p style='font-size:smaller; margin-top:0px; margin-bottom:0px; line-height:6px;'][&NB][/p]
+  --#buttonpadding|[&defaultButtonPadding]
+
+  -->CAM_LOAD_MULE|[&pcabilitymulename];PCMuleSet
+  -->CAM_LOAD_MULE|[&sharednpcmacromulename];NPCMuleSet
+  -->CAM_LOAD_MULE|[&spellmulename];SpellMuleSet
+  -->CAM_LOAD_SLOTS|
+
+  --?"[&showGlobalModifierButtons]" -eq "1" -and "[&perCharacterOptions]" -ninc "$SGMB0$"|>CAM_GLOBAL_MOD_TABLE
+
+  -->CAM_PC_ATTACK_SECTION|
+  -->CAM_PC_TRAIT_SECTIONS|
+  -->CAM_SPELL_SECTION|0
+  -->CAM_SLOT_TABLE|
+  --%_lvl|1;9
+  -->CAM_SPELL_SECTION|[&_lvl]
+  --%|
+  --?"[&DisplayButtonsForAMAbilities]" -eq "1"|>CAM_CUSTOM_ACTIONS
+  --#buttonpadding|[&smallButtonPadding]
+  -->CAM_CLEANUP|
+  --X|
+
+  --/|=========================================================================================================
+  --/|NPC menu
+  --:NPC_MENU|
+  --+|[t width='100%'][tr][td align=left][&savesAndSkills][/td][td align=right][&AdvModeText][/td][/tr][/t][F5][BR][/F]
+  -->CAM_LOAD_MULE|[&sharednpcmacromulename];NPCMuleSet
+  -->CAM_LOAD_MULE|[&spellmulename];SpellMuleSet
+  -->CAM_LOAD_SLOTS|
+  -->CAM_NPC_SECTION|repeating_npcaction;EXEC_NPC_ACTION;Actions
+  -->CAM_NPC_SECTION|repeating_npcbonusaction;EXEC_NPC_BONUS_ACTION;Bonus Actions
+  -->CAM_NPC_SECTION|repeating_npcreaction;EXEC_NPC_REACTION;Reactions
+  -->CAM_NPC_SECTION|repeating_npcaction-l;EXEC_NPC_LEGENDARY_ACTION;Legendary Actions
+  -->CAM_SPELL_SECTION|0
+  --%_lvl|1;9
+  -->CAM_SPELL_SECTION|[&_lvl]
+  --%|
+  --#buttonpadding|[&smallButtonPadding]
+  -->CAM_CLEANUP|
+  --X|
+
+  --/|=========================================================================================================
+  --/|Menu toggles
+
+  --:SET_ADV_MODE|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&currentAdvantageMode|[&reentryval]
+  --^MENU_REDRAW|
+
+  --/|Toggle a global modifier. Payload is a section code (a, d, s, c or k), a tilde and the encoded modifier name.
+  --:TOGGLE_GLOBAL_MOD|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --~_tgCode|string;before;~;[&reentryval]
+  --~_encIn|string;after;~;[&reentryval]
+  -->CAM_DEC|
+  --C[&_tgCode]|a:&_tgSec;repeating_tohitmod|d:&_tgSec;repeating_damagemod|s:&_tgSec;repeating_savemod|c:&_tgSec;repeating_acmod|k:&_tgSec;repeating_skillmod
+  --C[&_tgCode]|a:&_tgFld;attack|d:&_tgFld;damage|s:&_tgFld;save|c:&_tgFld;ac|k:&_tgFld;skill
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_dec]$$$[&_tgSec]$$$global_[&_tgFld]_name
+  --#parameterdelimiter|;
+  --?"[*R:global_[&_tgFld]_name]" -eq "NoRepeatingAttributeLoaded"|CAM_TOGGLE_ERROR
+  --&_tgNew|1
+  --?"[*R:global_[&_tgFld]_active_flag]" -eq "1"|&_tgNew;0
+  --!a:[&AMCharacterId]|[*R>global_[&_tgFld]_active_flag]:[&_tgNew]
+  --^MENU_REDRAW|
+  --:CAM_TOGGLE_ERROR|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --+Global mod toggle failed|Could not find "[&_dec]" on the character sheet.
+  --X|
+
+  --:DISPLAY_CHARACTER_CONFIG_MENU|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --:CAM_CONFIG_MENU_DRAW|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#leftsub|Action Menu Configuration [rbutton]&#x21b6;::MENU_REDRAW[/rbutton]
+  --&_cfg|
+  -->CAM_CFG_BTN|Attack;SGAM
+  -->CAM_CFG_BTN|Damage;SGDM
+  -->CAM_CFG_BTN|Save;SGSM
+  -->CAM_CFG_BTN|AC;SGCM
+  -->CAM_CFG_BTN|Skill;SGKM
+  --+|[b][c]Display Global Mods[/c][/b]
+  --+|[c][&_cfg][/c]
+  --&_cfg|
+  -->CAM_CFG_BTN|Skills & Saves;SSAS
+  --+|[b][c]Display Skill and Saves Buttons[/c][/b]
+  --+|[c][&_cfg][/c]
+  --&_cfg|
+  -->CAM_CFG_BTN|Rest Buttons in Header;SHRB
+  -->CAM_CFG_BTN|Character Summary;SCS
+  --+|[b][c]Other Features[/c][/b]
+  --+|[c][&_cfg][/c]
+  --X|
+
+  --:CAM_CFG_BTN|label;code
+  --&_cfgColor|[&GAM_Button_Active_Color]
+  --?"[&perCharacterOptions]" -inc "$[%2%]0$"|&_cfgColor;[&GAM_Button_Inactive_Color]
+  --&_cfg|+[rbutton:#ffffff:#[&_cfgColor]:8px][%1%]::TOGGLE_PER_CHARACTER_SETTING;[%2%][/rbutton][&SPACE]
+  --<|
+
+  --/|A setting is on unless the settings attribute contains the code followed by 0.
+  --:TOGGLE_PER_CHARACTER_SETTING|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&_tpsCode|[&reentryval]
+  --&_tps|[*S:5ECAM_SETTINGS]
+  --?"[&_tps]" -eq "undefined"|&_tps;
+  --?"[&_tps]" -inc "$[&_tpsCode]0$"|CAM_TPS_TURN_ON
+  --?"[&_tps]" -inc "$[&_tpsCode]1$"|CAM_TPS_TURN_OFF
+  --&_tps|+$[&_tpsCode]0$
+  --^CAM_TPS_WRITE|
+  --:CAM_TPS_TURN_ON|
+  --~_tps|string;replace;$[&_tpsCode]0$;$[&_tpsCode]1$;[&_tps]
+  --^CAM_TPS_WRITE|
+  --:CAM_TPS_TURN_OFF|
+  --~_tps|string;replace;$[&_tpsCode]1$;$[&_tpsCode]0$;[&_tps]
+  --:CAM_TPS_WRITE|
+  --!a:[&AMCharacterId]|!5ECAM_SETTINGS:[&_tps]
+  --&perCharacterOptions|[&_tps]
+  --^CAM_CONFIG_MENU_DRAW|
+
+  --/|=========================================================================================================
+  --/|NPC actions. All four NPC sections share one handler. Payload: encoded action name, a pipe, then a target token id or NONE.
+
+  --:EXEC_NPC_ACTION|
+  --&_npcSec|repeating_npcaction_
+  --&_npcLbl|EXEC_NPC_ACTION
+  --^NPC_EXEC|
+  --:EXEC_NPC_BONUS_ACTION|
+  --&_npcSec|repeating_npcbonusaction
+  --&_npcLbl|EXEC_NPC_BONUS_ACTION
+  --^NPC_EXEC|
+  --:EXEC_NPC_REACTION|
+  --&_npcSec|repeating_npcreaction
+  --&_npcLbl|EXEC_NPC_REACTION
+  --^NPC_EXEC|
+  --:EXEC_NPC_LEGENDARY_ACTION|
+  --&_npcSec|repeating_npcaction-l
+  --&_npcLbl|EXEC_NPC_LEGENDARY_ACTION
+  --:NPC_EXEC|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  -->CAM_PUBLIC_WHISPER|
+  -->CAM_CARD_RESET|
+  -->CAM_SPLIT_PAYLOAD|
+  --&_actName|[&_dec]
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_actName]$$$[&_npcSec]$$$name
+  --#parameterdelimiter|;
+  --?"[*R:name]" -eq "NoRepeatingAttributeLoaded"|NPC_ROW_NOT_FOUND
+  --&_atkFlag|[*R:attack_flag]
+  --&_toHit| --&_toHit|[*R:attack_tohit]
+  --&_d1|[*R:attack_damage]
+  --&_t1|[*R:attack_damagetype]
+  --&_d2|[*R:attack_damage2]
+  --&_t2|[*R:attack_damagetype2]
+  --&_c1|[*R:attack_crit]
+  --&_c2|[*R:attack_crit2]
+  --&_atkType|[*R:attack_type]
+  --&_desc|[*R:description]
+  --~_emName|string;replaceall;(;[;[&_actName]
+  --~_emName|string;replaceall;);];[&_emName]
+  --#leftsub|[&_actName]
+  --?"[&_atkFlag]" -ne "on" -and "[&_atkFlag]" -ne "1"|NPC_NOT_ATTACK
+  --?"[&_tgt]" -eq "NONE"|NPC_NO_TARGET
+  --#emotetext|[*S:t-name] uses [&_emName] against [*[&_tgt]:t-name]
+  --#rightsub|[rbutton][&RepeatImage]::[&_npcLbl];[&_enc]|[&TargetSuffix][/rbutton]
+
+  -->CAM_ROLLTYPE|
+  -->DETERMINE_NPC_STATUS_MODIFIERS|[&saveTokenID];A
+  --?"[&ANPC_ROLLMODE]" -ne ""|&rollType;[&ANPC_ROLLMODE]
+  -->CAM_LOAD_TARGET|[&_tgt]
+  --=ToHit|[&rollType] + [&_toHit] [&ANPC_ATKMOD]
+  --=AC|[&T_AC] [&TNPC_ACMOD]
+  -->CAM_ATTACK_LINE|[&_actName] Attack;ToHit
+  --?[$ToHit.Base] -eq 20|NPC_CRIT
+  --?[$ToHit.Base] -eq 1|NPC_FAIL
+  --?[$ToHit.Total] -lt [$AC.Total]|NPC_MISS
+  --&_r1|[&_d1]
+  --&_r2|[&_d2]
+  --&_hitTag|Hit
+  --^NPC_DAMAGE|
+  --:NPC_CRIT|
+  --&_r1|[&_d1] + [&_c1]
+  --?"[&_c1]" -eq ""|&_r1;[&_d1] + [&_d1]
+  --&_r2|[&_d2] + [&_c2]
+  --?"[&_c2]" -eq ""|&_r2;[&_d2] + [&_d2]
+  --&_hitTag|Critical
+  --:NPC_DAMAGE|
+  -->CAM_DMG_MODS|_dm1;[&_t1];0;0;0
+  -->CAM_DMG_MODS|_dm2;[&_t2];0;0;0
+  --=Damage|[&_r1] [&ANPC_DMGMOD] [&_dm1]
+  --?"[&_d2]" -eq ""|NPC_ONE_DAMAGE
+  --=Damage2|[&_r2] [&ANPC_DMGMOD] [&_dm2]
+  --=TotalDamage|[$Damage.Total] + [$Damage2.Total]
+  --+[&_hitTag]|[$Damage] [&_t1] and [$Damage2] [&_t2]
+  --+|[&_desc]
+  -->[&damageRoutine]|[&_tgt];-[$TotalDamage.Raw];0
+  --^NPC_DONE|
+  --:NPC_ONE_DAMAGE|
+  --+[&_hitTag]|[$Damage] [&_t1]
+  --+|[&_desc]
+  -->[&damageRoutine]|[&_tgt];-[$Damage.Raw];0
+  --^NPC_DONE|
+  --:NPC_MISS|
+  --+Miss|The attack missed.
+  --^NPC_DONE|
+  --:NPC_FAIL|
+  --&_failTable|
+  --?"[&_atkType]" -inc "Melee"|&_failTable;[&FailTableMelee]
+  --?"[&_atkType]" -inc "Ranged"|&_failTable;[&FailTableRanged]
+  -->CAM_FAIL|[&_failTable];[&_d1] [&ANPC_DMGMOD]
+  --^NPC_DONE|
+  --:NPC_NO_TARGET|
+  --#emotetext|[*S:t-name] uses [&_emName]
+  --+No Target|Choose a target when prompted (Roll20 target picker).
+  --^NPC_DONE|
+  --:NPC_NOT_ATTACK|
+  --#emotetext|[*S:t-name] uses [&_emName]
+  --+|[&_desc]
+  --:NPC_DONE|
+  --?"[&NPCPostAttackFunction]" -ne ""|>[&NPCPostAttackFunction]
+  --X|
+
+  --:NPC_ROW_NOT_FOUND|
+  --#emotetext|
+  --+Action Not Found|The action "[&_actName]" could not be loaded from [*S:character_name]'s sheet.
+  --X|
+
+  --/|=========================================================================================================
+  --/|PC attacks. Payload: encoded attack name, a pipe, then the target token id.
+
+  --:EXEC_PC_ATTACK|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  -->CAM_PUBLIC_WHISPER|
+  -->CAM_CARD_RESET|
+  -->CAM_SPLIT_PAYLOAD|
+  --&_atkName|[&_dec]
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_atkName]$$$repeating_attack$$$atkname
+  --#parameterdelimiter|;
+  --?"[*R:atkname]" -eq "NoRepeatingAttributeLoaded"|PC_ATTACK_NOT_FOUND
+  --&_atkName|[*R:atkname]
+  --&_aAttr|[*R:atkattr_base]
+  --&_aMod| --&_aMod|[*R:atkmod]
+  --&_aProf|[*R:atkprofflag]
+  --&_aMagic| --&_aMagic|[*R:atkmagic]
+  --&_aRange|[*R:atkrange]
+  --&_aType|[*R:attack_type]
+  --&_aCrit| --&_aCrit|[*R:atkcritrange]
+  --&_dBase|[*R:dmgbase]
+  --&_dAttr|[*R:dmgattr]
+  --&_dMod| --&_dMod|[*R:dmgmod]
+  --&_t1|[*R:dmgtype]
+  --&_d2Flag|[*R:dmg2flag]
+  --&_d2Base|[*R:dmg2base]
+  --&_d2Attr|[*R:dmg2attr]
+  --&_d2Mod| --&_d2Mod|[*R:dmg2mod]
+  --&_t2|[*R:dmg2type]
+  --&_dCust|[*R:dmgcustcrit]
+  --&_d2Cust|[*R:dmg2custcrit]
+  --&_ammo|[*R:ammo]
+  --&_fxDesc|[*R:atk_desc]
+  --~_emName|string;replaceall;(;[;[&_atkName]
+  --~_emName|string;replaceall;);];[&_emName]
+  --#emotetext|[*S:t-name] uses [&_emName] against [*[&_tgt]:t-name]
+
+  --/|Ammunition
+  --&_ammoAttr|
+  --?"[&requireAmmo]" -ne "1" -or "[&_ammo]" -eq ""|PC_ATK_AMMO_OK
+  --~_ammoName|string;before;|;[&_ammo]
+  -->FIND_AMMO_RESOURCE|
+  --?"[&_ammoAttr]" -eq ""|PC_ATK_AMMO_OK
+  --?[&_ammoCount] -lt 1|PC_NO_AMMO
+  --:PC_ATK_AMMO_OK|
+
+  --#title|[&_atkName]
+  --#leftsub|[*S:character_name]
+  --#rightsub|[rbutton][&RepeatImage]::EXEC_PC_ATTACK;[&_enc]|[&TargetSuffix][/rbutton]
+  -->CAM_ATTACK_FX|
+
+  -->CAM_ROLLTYPE|
+  -->CAM_LOAD_TARGET|[&_tgt]
+  --&_abSrc|[&_aAttr]
+  -->CAM_ABILITY|
+  --?"[&_aAttr]" -ne "" -or "[&_abName]" -ne ""|PC_ATK_ABILITY_DONE
+  --/|No attack ability on the row: ranged weapons use DEX, others STR
+  --&_abSrc|strength_mod
+  --?"[&_aType]" -inc "Ranged" -or "[&_aRange]" -inc "/"|&_abSrc;dexterity_mod
+  -->CAM_ABILITY|
+  --:PC_ATK_ABILITY_DONE|
+  --&_atkAbMod|[&_abMod]
+  --&_atkAbLabel|[&_abLabel]
+
+  --&arString|[&rollType]
+  -->CAM_TERM|arString;[&_atkAbMod];[&_atkAbLabel]
+  -->CAM_TERM|arString;[&_aMod];Special
+  --?"[&_aProf]" -ne "0"|>CAM_TERM;arString;[*S:pb];Prof
+  -->CAM_TERM|arString;[&_aMagic];Magic
+  -->CAM_GLOBAL_ATTACK_MODS|
+  --=attackRoll|[&arString] [&PC_GAM]
+
+  --/|Damage ability: blank uses the attack ability, 0 means none
+  --&_dmgAbMod|[&_atkAbMod]
+  --&_dmgAbLabel|[&_atkAbLabel]
+  --?"[&_dAttr]" -eq ""|PC_ATK_DMG_AB_DONE
+  --&_abSrc|[&_dAttr]
+  -->CAM_ABILITY|
+  --&_dmgAbMod|[&_abMod]
+  --&_dmgAbLabel|[&_abLabel]
+  --:PC_ATK_DMG_AB_DONE|
+  --&_abSrc|[&_d2Attr]
+  -->CAM_ABILITY|
+  --&_dmg2AbMod|[&_abMod]
+  --&_dmg2AbLabel|[&_abLabel]
+
+  --&dmgroll|[&_dBase]
+  -->CAM_TERM|dmgroll;[&_dmgAbMod];[&_dmgAbLabel]
+  -->CAM_TERM|dmgroll;[&_dMod];Special
+  -->CAM_TERM|dmgroll;[&_aMagic];Magic
+  --&dmgroll2|[&_d2Base]
+  -->CAM_TERM|dmgroll2;[&_dmg2AbMod];[&_dmg2AbLabel]
+  -->CAM_TERM|dmgroll2;[&_d2Mod];Special
+
+  --/|Critical range: the row's crit range, else the sheet default, else 20
+  --&_critNum|20
+  --&_critDef|[*S:default_critical_range]
+  --?"[&_critDef]" -ne "" -and "[&_critDef]" -ne "undefined"|&_critNum;[&_critDef]
+  --?"[&_aCrit]" -ne "" -and "[&_aCrit]" -ne "undefined" -and [&_aCrit] -lt [&_critNum]|&_critNum;[&_aCrit]
+
+  -->CAM_ATTACK_LINE|[&_atkName] Attack;attackRoll
+  --?[$attackRoll.Base] -eq 1|PC_ATK_FAIL
+  --?[$attackRoll.Total] -lt [$AC.Total]|PC_ATK_MISS
+  -->CAM_GLOBAL_DAMAGE_MODS|
+  --&_hitTag|Hit!
+  --&_hitDesc|hits
+  --&_gdm|[&PC_GDM]
+  --?[$attackRoll.Base] -lt [&_critNum]|PC_ATK_DAMAGE
+  --&_hitTag|Critical Hit!
+  --&_hitDesc|critically hits
+  --&_gdm|[&PC_GDM_CRIT]
+  --&_cr1|[&_dBase]
+  --?"[&_dCust]" -ne ""|&_cr1;[&_dCust]
+  --&_cr2|[&_d2Base]
+  --?"[&_d2Cust]" -ne ""|&_cr2;[&_d2Cust]
+  -->CAM_TERM|dmgroll;[&_cr1];Crit
+  -->CAM_TERM|dmgroll2;[&_cr2];Crit
+  --:PC_ATK_DAMAGE|
+  --&_mag|0
+  --?"[&_aMagic]" -ne "" -and "[&_aMagic]" -ne "0"|&_mag;1
+  --&_sil|0
+  --?"[&_atkName]" -inc "Silver"|&_sil;1
+  --&_ada|0
+  --?"[&_atkName]" -inc "Adamantine"|&_ada;1
+  -->CAM_DMG_MODS|_dm1;[&_t1];[&_mag];[&_sil];[&_ada]
+  --=attackDamage|[&dmgroll] [&_gdm] [&_dm1]
+  --?"[&_d2Flag]" -eq "0" -or "[&_d2Flag]" -eq "" -or "[&_d2Base]" -eq ""|PC_ATK_ONE_DAMAGE
+  -->CAM_DMG_MODS|_dm2;[&_t2];[&_mag];[&_sil];[&_ada]
+  --=attackDamage2|[&dmgroll2] [&_dm2]
+  --=TotalDamage|[$attackDamage.Total] + [$attackDamage2.Total]
+  --+[&_hitTag]|The [&_atkName] [&_hitDesc] and deals [$attackDamage] [&_t1] and [$attackDamage2] [&_t2] damage.
+  -->[&damageRoutine]|[&_tgt];-[$TotalDamage.Raw];0
+  --^PC_ATK_DONE|
+  --:PC_ATK_ONE_DAMAGE|
+  --+[&_hitTag]|The [&_atkName] [&_hitDesc] and deals [$attackDamage] [&_t1] damage.
+  -->[&damageRoutine]|[&_tgt];-[$attackDamage.Raw];0
+  --^PC_ATK_DONE|
+  --:PC_ATK_MISS|
+  --+The [&_atkName] attack missed!|
+  --^PC_ATK_DONE|
+  --:PC_ATK_FAIL|
+  --&_failTable|
+  --?"[&_aType]" -inc "Melee"|&_failTable;[&FailTableMelee]
+  --?"[&_aType]" -inc "Ranged"|&_failTable;[&FailTableRanged]
+  --?"[&_failTable]" -eq "" -and "[&_aRange]" -inc "/"|&_failTable;[&FailTableRanged]
+  --?"[&_failTable]" -eq ""|&_failTable;[&FailTableMelee]
+  -->CAM_FAIL|[&_failTable];[&dmgroll]
+  --:PC_ATK_DONE|
+  --?"[&_ammoAttr]" -ne ""|>CAM_USE_AMMO
+  --?"[&PCPostAttackFunction]" -ne ""|>[&PCPostAttackFunction]
+  --X|
+
+  --:PC_ATTACK_NOT_FOUND|
+  --#emotetext|
+  --+Attack Not Found|The attack "[&_atkName]" could not be loaded from [*S:character_name]'s sheet.
+  --X|
+
+  --:PC_NO_AMMO|
+  --#emotetext|[*S:character_name] is all out of [&_ammoName].
+  --+|[*S:character_name] has no [&_ammoName] left.
+  --X|
+
+  --:CAM_USE_AMMO|
+  --!a:[&AMCharacterId]|[&_ammoAttr]:-=1
+  --<|
+
+  --/|Ammo is looked up as the class resource, the other resource, then the repeating resources (left, then right).
+  --:FIND_AMMO_RESOURCE|
+  --&_ammoAttr|
+  --&_ammoCount|0
+  --?"[*S:class_resource_name]" -ne "[&_ammoName]"|FAR_OTHER
+  --&_ammoAttr|class_resource
+  --&_ammoCount|[*S:class_resource]
+  --<|
+  --:FAR_OTHER|
+  --?"[*S:other_resource_name]" -ne "[&_ammoName]"|FAR_LEFT
+  --&_ammoAttr|other_resource
+  --&_ammoCount|[*S:other_resource]
+  --<|
+  --:FAR_LEFT|
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_ammoName]$$$repeating_resource$$$resource_left_name
+  --#parameterdelimiter|;
+  --?"[*R:resource_left_name]" -eq "NoRepeatingAttributeLoaded"|FAR_RIGHT
+  --&_ammoAttr|[*R>resource_left]
+  --&_ammoCount|[*R:resource_left]
+  --<|
+  --:FAR_RIGHT|
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_ammoName]$$$repeating_resource$$$resource_right_name
+  --#parameterdelimiter|;
+  --?"[*R:resource_right_name]" -eq "NoRepeatingAttributeLoaded"|<
+  --&_ammoAttr|[*R>resource_right]
+  --&_ammoCount|[*R:resource_right]
+  --<|
+
+  --/|Sound and visual effects from the attack description: sfx:TrackName and vfx:effect (vfx:s effect plays on the attacker)
+  --:CAM_ATTACK_FX|
+  --?"[&_fxDesc]" -ninc "fx:"|<
+  --&_sfx|
+  --&_vfx|
+  --~|array;fromstring;_FX;$;[&_fxDesc]
+  --?[@_FX(length)] -lt 1|<
+  --%_fx|foreach;_FX
+  --?"[&_fx]" -inc "sfx:"|&_sfx;[&_fx(after,:)]
+  --?"[&_fx]" -inc "vfx:"|&_vfx;[&_fx(after,:)]
+  --%|
+  --~|array;define;_FX
+  --?"[&_sfx]" -eq ""|CAM_FX_VFX
+  --a|[&_sfx]
+  --:CAM_FX_VFX|
+  --?"[&_vfx]" -eq ""|<
+  --&_vfxAt|[&_tgt]
+  --?"[&_vfx(0,2)]" -eq "s "|&_vfxAt;[&saveTokenID]
+  --?"[&_vfx(0,2)]" -eq "s "|&_vfx;[&_vfx(after, )]
+  --vtoken|[&_vfxAt] [&_vfx]
+  --<|
+
+  --/|=========================================================================================================
+  --/|Spells and cantrips. Payload: list level (0 for cantrips), encoded name, target, slot level, beacon answer.
+
+  --:EXEC_PC_SPELL|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  -->CAM_PUBLIC_WHISPER|
+  -->CAM_CARD_RESET|
+  --~_sp|string;split;|;[&reentryval]
+  --&_spL|[&_sp1]
+  --&_encIn|[&_sp2]
+  --&_tgt|[&_sp3]
+  --&_spSlot|[&_sp4]
+  --&_spBeacon|[&_sp5]
+  --?[$_spCount.Raw] -lt 3|&_tgt;NONE
+  --?[$_spCount.Raw] -lt 4|&_spSlot;[&_spL]
+  --?[$_spCount.Raw] -lt 5|&_spBeacon;
+  --?"[&_tgt]" -eq ""|&_tgt;NONE
+  -->CAM_DEC|
+  --&_enc|[&_encIn]
+  --&_spName|[&_dec]
+  --&_spSec|repeating_spell-[&_spL]
+  --?"[&_spL]" -eq "0"|&_spSec;repeating_spell-cantrip
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_spName]$$$[&_spSec]$$$spellname
+  --#parameterdelimiter|;
+  --?"[*R:spellname]" -eq "NoRepeatingAttributeLoaded"|SPELL_NOT_FOUND
+  --&_spName|[*R:spellname]
+  --&_spOut|[*R:spelloutput]
+  --&_spAtk|[*R:spellattack]
+  --&_spSave|[*R:spellsave]
+  --&_spDmg|[*R:spelldamage]
+  --&_t1|[*R:spelldamagetype]
+  --&_spDmg2|[*R:spelldamage2]
+  --&_t2|[*R:spelldamagetype2]
+  --&_spHeal|[*R:spellhealing]
+  --&_spDmgMod|[*R:spelldmgmod]
+  --&_spAbility|[*R:spell_ability]
+  --&_spHlDie|[*R:spellhldie]
+  --&_spHlType|[*R:spellhldietype]
+  --&_spConc|[*R:spellconcentration]
+  --&_spDesc|[*R:spelldescription]
+  --&_spHigher|[*R:spellathigherlevels]
+  --&_spPrepared|[*R:spellprepared]
+  --&_spInnateAttr|[*R>innate]
+  --#title|[&_spName]
+  --#leftsub|[*S:character_name]
+
+  --/|Slot use. UpCast is the number of levels above the spell's own level.
+  --&_spCast|[&_spL]
+  --&_spRitual|0
+  --?"[&_spL]" -eq "0"|SPELL_SLOT_DONE
+  --?"[&_spSlot]" -eq "As Ritual"|&_spRitual;1
+  --?"[&_spRitual]" -eq "1"|SPELL_SLOT_DONE
+  --?"[&UseAMAShadowdarkSystem]" -eq "1" -and "[&AMClass]" -eq "Wizard"|SPELL_SHADOWDARK
+  --?"[&_spSlot]" -eq "none" -or "[&_spSlot]" -eq ""|SPELL_SLOT_DONE
+  --&_spCast|[&_spSlot]
+  --?"[&trackPCSpellSlots]" -ne "1"|SPELL_SLOT_DONE
+  --&_spRemain|[*S:lvl[&_spCast]_slots_expended]
+  --?"[&_spRemain]" -eq ""|&_spRemain;0
+  --?[&_spRemain] -lt 1|SPELL_NO_SLOT
+  --!a:[&AMCharacterId]|lvl[&_spCast]_slots_expended:-=1
+  --^SPELL_SLOT_DONE|
+  --:SPELL_SHADOWDARK|
+  --=SDCastMod|[*S:level] \ 2 {MAX:5} + [*S:intelligence_mod]
+  -->_LibAMA_SHADOWDARK_SPELLCAST_CHECK|[&_spPrepared];[&_spL];[&AMCharacterId];SD_Result;[&_spInnateAttr];[$SDCastMod.Raw]
+  --?"[&SD_Result]" -eq "1"|SPELL_DONE
+  --:SPELL_SLOT_DONE|
+  --=UpCast|[&_spCast] - [&_spL]
+  --?[$UpCast.Total] -lt 0|=UpCast;0
+
+  --/|Concentration marker on the caster
+  --?"[&_spConc]" -inc "concentration=1" -and "[&ConcentrationMarkerName]" -ne "" -and "[&ConcentrationMarkerName]" -ne "0"|>ADD_STATUS_MARKER;[&saveTokenID];[&ConcentrationMarkerName]
+
+  --&_spNoDmg|0
+  --?"[&_spDmg]" -eq "" -or "[&_spDmg]" -eq "0"|&_spNoDmg;1
+  --&_spHealSafe|[&_spHeal(replaceall,|,!)]
+  --?"[&_spHealSafe]" -ne "" -and "[&_spNoDmg]" -eq "1"|SPELL_HEAL
+  --?"[&_tgt]" -eq "NONE"|SPELL_EMOTE_NO_TARGET
+  --#emotetext|[*S:t-name] uses [&_spName] against [*[&_tgt]:t-name]
+  --^SPELL_EMOTE_DONE|
+  --:SPELL_EMOTE_NO_TARGET|
+  --#emotetext|[*S:t-name] casts [&_spName]
+  --?"[&_spRitual]" -eq "1"|SPELL_EMOTE_RITUAL|SPELL_EMOTE_DONE
+  --:SPELL_EMOTE_RITUAL|
+  --#emotetext|[*S:t-name] casts [&_spName] as a ritual
+  --:SPELL_EMOTE_DONE|
+  --?"[&_spOut]" -ne "ATTACK" -or "[&_spNoDmg]" -eq "1"|SPELL_CARD
+
+  --/|Damage spell
+  -->CAM_LOAD_TARGET|[&_tgt]
+  -->CAM_SPELL_ABILITY_BONUS|
+  --&_spDice|[&_spDmg]
+  --&_spDiceType|[&_spHlType]
+  --&_spDiceSrc|[&_spDmg]
+  -->CAM_UPCAST_DICE|_spDice
+  --?"[&_spL]" -eq "0"|>CAM_CANTRIP_SCALE
+  --&_spDice2|[&_spDmg2]
+  --&_spFlat|
+  --?"[&_spDmgMod]" -inc "dmgmod" -or "[&_spDmgMod]" -eq "1" -or "[&_spDmgMod]" -eq "Yes"|>CAM_TERM;_spFlat;[&_spAbMod];Spellcasting Ability
+  --?"[&AMIsNPC]" -ne "1"|>CAM_GLOBAL_DAMAGE_MODS
+  --&_gdm|[&PC_GDM]
+  --&_hitTag|Hit!
+  --&_hitDesc|hits and deals
+  --?"[&_spAtk]" -ne "Ranged" -and "[&_spAtk]" -ne "Melee"|SPELL_NO_ATTACK_ROLL
+  -->CAM_ROLLTYPE|
+  --&arString|[&rollType] + [*S:spell_attack_bonus] [Spell Atk Bonus]
+  -->CAM_GLOBAL_ATTACK_MODS|
+  --=attackRoll|[&arString] [&PC_GAM]
+  -->CAM_ATTACK_LINE|[&_spAtk] Attack;attackRoll
+  --?[$attackRoll.Base] -eq 1|SPELL_ATTACK_FAIL
+  --?[$attackRoll.Total] -lt [$AC.Total]|SPELL_ATTACK_MISS
+  --?[$attackRoll.Base] -lt 20|SPELL_DAMAGE
+  --&_hitTag|Critical Hit!
+  --&_hitDesc|critically hits and deals
+  --&_gdm|[&PC_GDM_CRIT]
+  --&_spDice|+ + [&_spDice]
+  --?"[&_spDice2]" -ne ""|&_spDice2;+ + [&_spDice2]
+  --^SPELL_DAMAGE|
+  --:SPELL_NO_ATTACK_ROLL|
+  --?"[&_spSave]" -ne ""|SPELL_SAVE_DAMAGE
+  --&_hitTag|
+  --&_hitDesc|deals
+  --:SPELL_DAMAGE|
+  -->CAM_DMG_MODS|_dm1;[&_t1];1;0;0
+  -->CAM_DMG_MODS|_dm2;[&_t2];1;0;0
+  --=spellDamage|[&_spDice] [&_spFlat] [&_gdm] [&_dm1]
+  --?"[&_spDice2]" -eq ""|SPELL_ONE_DAMAGE
+  --=spellDamage2|[&_spDice2] [&_dm2]
+  --=TotalDamage|[$spellDamage.Total] + [$spellDamage2.Total]
+  --+[&_hitTag]|The [&_spName] [&_hitDesc] [$spellDamage] [&_t1] damage and [$spellDamage2] [&_t2] damage.
+  -->[&damageRoutine]|[&_tgt];-[$TotalDamage.Raw];0
+  --^SPELL_SAVE_NOTE|
+  --:SPELL_ONE_DAMAGE|
+  --+[&_hitTag]|The [&_spName] [&_hitDesc] [$spellDamage] [&_t1] damage.
+  -->[&damageRoutine]|[&_tgt];-[$spellDamage.Raw];0
+  --:SPELL_SAVE_NOTE|
+  --?"[&_spSave]" -eq ""|SPELL_CARD
+  --+|The target can make a [&_spSave] save vs DC [*S:spell_save_dc] to modify the damage as described below.
+  --^SPELL_CARD|
+
+  --/|Save for damage: show the damage and offer the damage buttons. Nothing is applied before the save is rolled.
+  --:SPELL_SAVE_DAMAGE|
+  -->CAM_DMG_MODS|_dm1;[&_t1];1;0;0
+  -->CAM_DMG_MODS|_dm2;[&_t2];1;0;0
+  --=spellDamage|[&_spDice] [&_spFlat] [&_gdm] [&_dm1]
+  --=TotalDamage|[$spellDamage.Total]
+  --&_spDmgText|[$spellDamage] [&_t1]
+  --?"[&_spDice2]" -eq ""|SPELL_SAVE_TEXT
+  --=spellDamage2|[&_spDice2] [&_dm2]
+  --=TotalDamage|[$spellDamage.Total] + [$spellDamage2.Total]
+  --&_spDmgText|[$spellDamage] [&_t1] and [$spellDamage2] [&_t2]
+  --:SPELL_SAVE_TEXT|
+  --+|The target needs to make a DC [*S:spell_save_dc] [&_spSave] saving throw or take [&_spDmgText] damage.
+  --?"[&damageApplyMethod]" -ne "none"|>SHOW_DAMAGE_BUTTONS;[&_tgt];-[$TotalDamage.Raw];0
+  --^SPELL_CARD|
+
+  --:SPELL_ATTACK_MISS|
+  --+The [&_spName] attack missed!|
+  --^SPELL_CARD|
+  --:SPELL_ATTACK_FAIL|
+  -->CAM_FAIL|[&FailTableSpell];[&_spDice]
+  --^SPELL_CARD|
+
+  --/|Healing spell
+  --:SPELL_HEAL|
+  --?"[&_tgt]" -eq "NONE"|SPELL_HEAL_NO_TARGET
+  --#emotetext|[*S:t-name] casts [&_spName] on [*[&_tgt]:t-name]
+  -->CAM_SPELL_ABILITY_BONUS|
+  --&_spAddAb|0
+  --?"[&_spDmgMod]" -inc "dmgmod" -or "[&_spDmgMod]" -eq "1" -or "[&_spDmgMod]" -eq "Yes"|&_spAddAb;1
+  --?"[&_spHealSafe]" -inc "[&QB]"|SPELL_HEAL_OGL
+  --&_spDice|[&_spHeal]
+  --&_spDiceType|[&_spHlType]
+  --&_spDiceSrc|[&_spHeal]
+  -->CAM_UPCAST_DICE|_spDice
+  --^SPELL_HEAL_ROLL|
+  --/|OGL heal macros contain a Roll20 query that ScriptCards cannot roll: rebuild the dice from the die size and the slot used.
+  --:SPELL_HEAL_OGL|
+  --&_spAddAb|1
+  --&_healSides|8
+  --?"[&_spHealSafe]" -inc "d6"|&_healSides;6
+  --?"[&_spHealSafe]" -inc "d10"|&_healSides;10
+  --?"[&_spHealSafe]" -inc "d4"|&_healSides;4
+  --=_healCount|[$UpCast.Total] + 1
+  --&_beacon|0
+  --?"[&_spBeacon]" -eq "Yes"|&_beacon;1
+  --?"[&CamBeaconMarkerName]" -ne "0" -and "[&CamBeaconMarkerName]" -ne ""|>CHECK_STATUS_MARKER;[&_tgt];[&CamBeaconMarkerName];_beacon;_beaconCount
+  --?"[&_beacon]" -eq "1"|&_spDice;[$_healCount.Raw] * [&_healSides] [Beacon of Hope]|&_spDice;[$_healCount.Raw]d[&_healSides]
+  --:SPELL_HEAL_ROLL|
+  --?"[&_spAddAb]" -eq "1"|>CAM_TERM;_spDice;[&_spAbMod];Spellcasting Ability
+  --=spellHealing|[&_spDice]
+  --+|The [&_spName] heals for [$spellHealing] hit points.
+  -->[&damageRoutine]|[&_tgt];[$spellHealing.Raw];0
+  --^SPELL_CARD|
+  --:SPELL_HEAL_NO_TARGET|
+  --#emotetext|[*S:t-name] casts [&_spName]
+  --+|No target was selected, so no healing was applied.
+
+  --:SPELL_CARD|
+  --?"[&_spL]" -ne "0"|SPELL_CARD_TEXT
+  --~_nonScale|array;indexof;NonScalingCantrips;[&_spName]
+  --?"[&_nonScale]" -eq "ArrayError"|SPELL_CARD_TEXT
+  --#rightsub|[rbutton][&RepeatImage]::EXEC_PC_SPELL;0|[&_enc]|[&TargetSuffix]|0|[/rbutton]
+  --:SPELL_CARD_TEXT|
+  --+|[&_spDesc]
+  --?"[&_spHigher]" -eq ""|SPELL_DONE
+  --+At Higher Levels:|[&_spHigher]
+  --:SPELL_DONE|
+  --?"[&_spL]" -eq "0" -and "[&PCPostCantripCastFunction]" -ne ""|>[&PCPostCantripCastFunction]
+  --?"[&_spL]" -ne "0" -and "[&PCPostSpellCastFunction]" -ne ""|>[&PCPostSpellCastFunction]
+  --X|
+
+  --:SPELL_NOT_FOUND|
+  --#whisper|self
+  --#emotetext|
+  --+|Could not find "[&_spName]" on the character sheet (spell list level [&_spL]).
+  --X|
+
+  --:SPELL_NO_SLOT|
+  --#whisper|self
+  --#emotetext|
+  --+|You do not have a level [&_spCast] spell slot available to cast [&_spName].
+  --X|
+
+  --/|Cantrip dice scale at character levels 5, 11 and 17 unless the cantrip is in NonScalingCantrips
+  --:CAM_CANTRIP_SCALE|
+  --?"[&_spDmg]" -eq ""|<
+  --~_nonScale|array;indexof;NonScalingCantrips;[&_spName]
+  --?"[&_nonScale]" -ne "ArrayError"|<
+  --&_lv|[*S:level]
+  --?[&_lv] -ge 5|&_spDice;+ + [&_spDmg]
+  --?[&_lv] -ge 11|&_spDice;+ + [&_spDmg]
+  --?[&_lv] -ge 17|&_spDice;+ + [&_spDmg]
+  --<|
+
+  --/|Add upcast dice to the named roll variable: UpCast times spellhldie dice of spellhldietype.
+  --/|A blank die type uses the die size of the base roll.
+  --:CAM_UPCAST_DICE|rollStringVar
+  --?[$UpCast.Total] -lt 1|<
+  --&_hlType|[&_spDiceType]
+  --?"[&_hlType]" -ne ""|CAM_UC_HAVE_TYPE
+  --?"[&_spDiceSrc]" -ninc "d"|<
+  --&_hlType|[&_spDiceSrc(after,d)]
+  --&_hlType|[&_hlType(before, )]
+  --&_hlType|[&_hlType(before,+)]
+  --&_hlType|[&_hlType(before,-)]
+  --&_hlType|d[&_hlType]
+  --:CAM_UC_HAVE_TYPE|
+  --&_hlCount|[&_spHlDie]
+  --?"[&_hlCount]" -eq "" -or "[&_hlCount]" -eq "0"|&_hlCount;1
+  --=_hlDice|[$UpCast.Total] * [&_hlCount]
+  --&[%1%]|+ + [$_hlDice.Raw][&_hlType] [Upcasting]
+  --<|
+
+  --/|Spellcasting ability modifier for this spell into _spAbBonus (roll text). spell_ability "spell" means the sheet's spellcasting ability.
+  --:CAM_SPELL_ABILITY_BONUS|
+  --&_abSrc|[&_spAbility]
+  --?"[&_abSrc]" -eq ""|&_abSrc;spell
+  -->CAM_ABILITY|
+  --&_spAbMod|[&_abMod]
+  --<|
+
+  --/|=========================================================================================================
+  --/|Saving throws, skill checks and tool checks
+
+  --:SAVING_THROW|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  -->CAM_PUBLIC_WHISPER|
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --~_sv|string;split;|;[&reentryval]
+  --~_svAbility|string;tolowercase;[&_sv1]
+  --&_sv3|[&_svAbility(0,3)]
+  --&_svLabel|[&obrac][&_sv3(touppercase)][&cbrac]
+  --&_rollEq|1d20
+  --?"[&_sv2]" -eq "Advantage"|&_rollEq;2d20kh1
+  --?"[&_sv2]" -eq "Disadvantage"|&_rollEq;2d20kl1
+  --&_svBonus|
+  --?"[&AMIsNPC]" -eq "1"|&_svBonus;[*S:npc_[&_sv3]_save]
+  --?"[&_svBonus]" -eq ""|&_svBonus;[*S:[&_svAbility]_save_bonus]
+  --?"[&_svBonus]" -eq ""|&_svBonus;[*S:[&_svAbility]_mod]
+  --&GSM_VALUES|
+  --?"[&AMIsNPC]" -ne "1"|>CAM_GLOBAL_SIMPLE_MODS;repeating_savemod;save;GSM_VALUES;SGSM
+  --=SavingThrow|[&_rollEq] + [&_svBonus] [&_svLabel] [&GSM_VALUES]
+  --#title|[&_sv1] Save
+  --#leftsub|[*S:character_name]
+  --+|Saving throw ([&_svLabel]) result: [$SavingThrow]
+  --X|
+
+  --:SKILL_CHECK|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  -->CAM_PUBLIC_WHISPER|
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --~_sk|string;split;|;[&reentryval]
+  --~_skKey|string;tolowercase;[&_sk1]
+  --&_skName|[&_sk1]
+  --?"[&_skKey]" -eq "animal_handling"|&_skName;Animal Handling
+  --?"[&_skKey]" -eq "sleight_of_hand"|&_skName;Sleight of Hand
+  --&_rollEq|1d20
+  --?"[&_sk2]" -eq "Advantage"|&_rollEq;2d20kh1
+  --?"[&_sk2]" -eq "Disadvantage"|&_rollEq;2d20kl1
+  --&_skBonus|
+  --?"[&AMIsNPC]" -eq "1"|&_skBonus;[*S:npc_[&_skKey]]
+  --?"[&_skBonus]" -eq ""|&_skBonus;[*S:[&_skKey]_bonus]
+  --?"[&_skBonus]" -eq ""|>CAM_SKILL_ABILITY
+  --&GSKM_VALUES|
+  --?"[&AMIsNPC]" -ne "1"|>CAM_GLOBAL_SIMPLE_MODS;repeating_skillmod;skill;GSKM_VALUES;SGKM
+  --=SkillCheck|[&_rollEq] + [&_skBonus] [&obrac][&_skName][&cbrac] [&GSKM_VALUES]
+  --#title|[&_skName] Check
+  --#leftsub|[*S:character_name]
+  --+|[&_skName] check result: [$SkillCheck]
+  --X|
+
+  --:CAM_SKILL_ABILITY|
+  --&_skAb|wisdom_mod
+  --C[&_skKey]|acrobatics:&_skAb;dexterity_mod|sleight_of_hand:&_skAb;dexterity_mod|stealth:&_skAb;dexterity_mod|athletics:&_skAb;strength_mod|arcana:&_skAb;intelligence_mod|history:&_skAb;intelligence_mod|investigation:&_skAb;intelligence_mod|nature:&_skAb;intelligence_mod|religion:&_skAb;intelligence_mod|deception:&_skAb;charisma_mod|intimidation:&_skAb;charisma_mod|persuasion:&_skAb;charisma_mod|performance:&_skAb;charisma_mod
+  --&_skBonus|[*S:[&_skAb]]
+  --<|
+
+  --:TOOL_CHECK|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --~_tool|string;split;|;[&reentryval]
+  --&_toolName|[&_tool1]
+  --&_toolMode|[&_tool2]
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_toolName]$$$repeating_tool$$$toolname
+  --#parameterdelimiter|;
+  --?"[*R:toolname]" -eq "NoRepeatingAttributeLoaded"|BAD_TOOL_ROLL
+  --&_toolAttr|[*R:toolattr]_mod
+  --~_toolAttr|string;tolowercase;[&_toolAttr]
+  --&_toolBonusText|[*R:toolbonus_base]
+  --?"[&_toolAttr]" -eq "query_mod"|TOOL_ATTR_QUERY
+  --:TOOL_ROLL|
+  -->CAM_PUBLIC_WHISPER|
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --&_rollEq|1d20
+  --?"[&_toolMode]" -eq "Advantage"|&_rollEq;2d20kh1
+  --?"[&_toolMode]" -eq "Disadvantage"|&_rollEq;2d20kl1
+  --&_pb|[*S:pb]
+  --&_toolProf|[&_pb] [&obrac]PROF[&cbrac]
+  --?"[&_toolBonusText]" -inc "pb*2"|&_toolProf;[&_pb] * 2 [&obrac]EXPERT[&cbrac]
+  --?"[&_toolBonusText]" -inc "pb/2"|&_toolProf;[&_pb] \ 2 [&obrac]JACK[&cbrac]
+  --?"[&_toolBonusText]" -ninc "pb" -and "[&_toolBonusText]" -ne ""|&_toolProf;[&_toolBonusText] [&obrac]BONUS[&cbrac]
+  --&_t3|[&_toolAttr(0,3)]
+  --=ToolRollResult|[&_rollEq] + [*S:[&_toolAttr]] [&obrac][&_t3(touppercase)][&cbrac] + [&_toolProf]
+  --#title|[&_toolName]
+  --#leftsub|[*S:character_name]
+  --+[&_toolName] Result|[$ToolRollResult]
+  --X|
+  --:BAD_TOOL_ROLL|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --+|Bad tool info : [&_toolName]
+  --X|
+  --:TOOL_ATTR_QUERY|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --+[&_toolName]|This tool requires you to select the associated attribute to roll against. Please click the button below to choose.
+  --+|[c][rbutton]Choose Attribute::TOOL_ATTR_RETURN;[&QB]Skill to roll?|Strength,strength_mod|Dexterity,dexterity_mod|Constitution,constitution_mod|Intelligence,intelligence_mod|Wisdom,wisdom_mod|Charisma,charisma_mod[&QE][/rbutton][/c]
+  --X|
+  --:TOOL_ATTR_RETURN|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&_toolAttr|[&reentryval]
+  --^TOOL_ROLL|
+
+  --/|=========================================================================================================
+  --/|Traits, Two-Weapon Fighting and Opportunity Attack cards
+
+  --:EXEC_PC_TRAIT|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --&_encIn|[&reentryval]
+  -->CAM_DEC|
+  --#parameterdelimiter|$$$
+  --Rfind|[&AMCharacterId]$$$[&_dec]$$$repeating_traits$$$name
+  --#parameterdelimiter|;
+  --?"[*R:name]" -eq "NoRepeatingAttributeLoaded"|TRAIT_NOT_FOUND
+  --#title|[*R:name]
+  --#leftsub|[*S:character_name]
+  --+Source|[i][*R:source] - [*R:source_type][/i]
+  --+|[*R:description]
+  --X|
+  --:TRAIT_NOT_FOUND|
+  --+Trait Not Found|The trait "[&_dec]" could not be loaded from [*S:character_name]'s sheet.
+  --X|
+
+  --:TWO_WEAPON_FIGHTING|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#title|Two-Weapon Fighting
+  --#leftsub|[*S:character_name]
+  --+Source|[i]General[/i]
+  --+|When you take the Attack action and attack with a light melee weapon that you're holding in one hand, you can use a bonus action to attack with a different light melee weapon that you're holding in the other hand. You don't add your ability modifier to the damage of the bonus attack, unless that modifier is negative.
+  --+|[BR]
+  --+|If either weapon has the thrown property, you can throw the weapon, instead of making a melee attack with it.
+  --X|
+
+  --:OPP_ATTACK|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#title|Opportunity Attack
+  --#leftsub|[*S:character_name]
+  --+Source|[i]General[/i]
+  --+|In a fight, everyone is constantly watching for a chance to strike an enemy who is fleeing or passing by. Such a strike is called an opportunity attack.
+  --+|[BR]
+  --+|You can make an opportunity attack when a hostile creature that you can see moves out of your reach. To make the opportunity attack, you use your reaction to make one melee attack against the provoking creature. The attack occurs right before the creature leaves your reach.
+  --+|[BR]
+  --+|You can avoid provoking an opportunity attack by taking the Disengage action. You also don't provoke an opportunity attack when you teleport or when someone or something moves you without using your movement, action, or reaction. For example, you don't provoke an opportunity attack if an explosion hurls you out of a foe's reach or if gravity causes you to fall past an enemy.
+  --X|
+
+  --/|=========================================================================================================
+  --/|Damage buttons and damage application
+
+  --/|Show Full / Half / Quarter / Heal buttons for a damage amount (negative), or one Heal button for healing (positive).
+  --:SHOW_DAMAGE_BUTTONS|tokenId;amount;allowOverheal
+  --?"[&damageApplyMethod]" -eq "none"|<
+  --&_sdS|[%2%]
+  --?"[&_sdS]" -eq "" -or "[&_sdS]" -eq "0" -or "[&_sdS]" -eq "-0"|<
+  --?"[&_sdS(0,1)]" -ne "-"|CAM_SDB_HEAL
+  --&_sdP|[&_sdS(1,20)]
+  --=_sdH|[&_sdP] \ 2
+  --=_sdQ|[&_sdP] \ 4
+  --&_sdBtn|[c][rbutton]Full ([&_sdP])::APPLY_DAMAGE;-[&_sdP][/rbutton] | [rbutton]1/2 ([$_sdH.Raw])::APPLY_DAMAGE;-[$_sdH.Raw][/rbutton] | [rbutton]1/4 ([$_sdQ.Raw])::APPLY_DAMAGE;-[$_sdQ.Raw][/rbutton] [&NB][&NB]|[&NB][&NB] [rbutton]Heal ([&_sdP])::APPLY_DAMAGE;[&_sdP][/rbutton][/c]
+  --^CAM_SDB_OUT|
+  --:CAM_SDB_HEAL|
+  --&_sdBtn|[c][rbutton]Heal ([&_sdS])::APPLY_DAMAGE;[&_sdS][/rbutton][/c]
+  --:CAM_SDB_OUT|
+  --?"[&whisperDamageButtonsToDM]" -eq "1"|CAM_SDB_GM
+  --+|[&_sdBtn]
+  --<|
+  --:CAM_SDB_GM|
+  --*|[&_sdBtn]
+  --<|
+
+  --/|Damage button reentry: apply the amount to every selected token.
+  --:APPLY_DAMAGE|
+  --&_adAmt|[&reentryval]
+  --&_adText|[&_adAmt] hit points of healing
+  --?"[&_adAmt(0,1)]" -eq "-"|&_adText;[&_adAmt(1,99)] damage
+  --&_wt|gm
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#title|Damage Applied
+  --?"[&_adAmt(0,1)]" -eq "-"|CAM_AD_TITLED
+  --#title|Healing Applied
+  --:CAM_AD_TITLED|
+  --?[@SC_SelectedTokens(length)] -lt 1|CAM_AD_NONE
+  --?"[&whisperDamageButtonResultsToDM]" -eq "1"|CAM_AD_LOOP
+  --#hidecard|1
+  --:CAM_AD_LOOP|
+  --%_adTok|foreach;SC_SelectedTokens
+  --+Applying|[&_adText] to [*[&_adTok]:t-name]
+  -->CAM_APPLY_HP|[&_adTok];[&_adAmt];0
+  --%|
+  --X|
+  --:CAM_AD_NONE|
+  --#whisper|self
+  --#title|No Tokens Selected
+  --+|Select the token(s) to apply [&_adText] to, then press the button again.
+  --X|
+
+  --/|Apply a signed HP change to a token (negative = damage, positive = healing).
+  --/|Damage uses up temporary HP first when UseTempHP is 1. Temporary HP is read from the temp bar, or from the
+  --/|sheet's hp_temp when the bar is empty, and written back to the same place.
+  --:CAM_APPLY_HP|tokenId;amount;allowOverheal
+  --?"[%1%]" -eq "" -or "[%1%]" -eq "NONE" -or "[&damageApplyMethod]" -eq "none"|<
+  --&_ahTok|[%1%]
+  --&_ahOver|[%3%]
+  --=_ahAmt|[%2%]
+  --?[$_ahAmt.Total] -eq 0|<
+  --?[$_ahAmt.Total] -gt 0 -or "[&UseTempHP]" -ne "1"|CAM_AH_HP
+  --&_ahTmpSrc|bar
+  --&_ahTmp|[*[&_ahTok]:t-bar[&tempHPBar]_value]
+  --?"[&_ahTmp]" -ne "" -and "[&_ahTmp]" -ne "0"|CAM_AH_TMP_HAVE
+  --&_ahCid|[*[&_ahTok]:t-represents]
+  --?"[&_ahCid]" -eq ""|CAM_AH_HP
+  --&_ahTmpSrc|sheet
+  --&_ahTmp|[*[&_ahCid]:hp_temp]
+  --:CAM_AH_TMP_HAVE|
+  --?"[&_ahTmp]" -eq ""|CAM_AH_HP
+  --=_ahTmpN|[&_ahTmp]
+  --?[$_ahTmpN.Total] -le 0|CAM_AH_HP
+  --=_ahDmg|[$_ahAmt.Total] {NEGATE}
+  --?[$_ahTmpN.Total] -ge [$_ahDmg.Total]|CAM_AH_TMP_ALL
+  --=_ahTmpNew|0
+  --=_ahTmpDelta|0 - [$_ahTmpN.Total]
+  --=_ahAmt|[$_ahAmt.Total] + [$_ahTmpN.Total]
+  --^CAM_AH_TMP_WRITE|
+  --:CAM_AH_TMP_ALL|
+  --=_ahTmpNew|[$_ahTmpN.Total] - [$_ahDmg.Total]
+  --=_ahTmpDelta|[$_ahAmt.Total]
+  --=_ahAmt|0
+  --:CAM_AH_TMP_WRITE|
+  --?"[&_ahTmpSrc]" -eq "sheet"|CAM_AH_TMP_SHEET
+  -->CAM_SET_BAR|[&_ahTok];[&tempHPBar];[$_ahTmpNew.Raw];[$_ahTmpDelta.Raw]
+  --^CAM_AH_HP|
+  --:CAM_AH_TMP_SHEET|
+  --!a:[&_ahCid]|hp_temp:[$_ahTmpNew.Raw]
+  --:CAM_AH_HP|
+  --?[$_ahAmt.Total] -eq 0|<
+  --=_ahStart|[*[&_ahTok]:t-bar[&hitPointsBar]_value]
+  --&_ahMax|[*[&_ahTok]:t-bar[&hitPointsBar]_max]
+  --=_ahNew|[$_ahStart.Total] + [$_ahAmt.Total]
+  --?"[&AllowNegativeHP]" -ne "1" -and [$_ahNew.Total] -lt 0|=_ahNew;0
+  --?"[&_ahOver]" -eq "1" -or "[&_ahMax]" -eq ""|CAM_AH_SET
+  --?[$_ahNew.Total] -gt [&_ahMax] -and [$_ahStart.Total] -le [&_ahMax]|=_ahNew;[&_ahMax]
+  --:CAM_AH_SET|
+  --=_ahDelta|[$_ahNew.Total] - [$_ahStart.Total]
+  --?[$_ahDelta.Total] -eq 0|<
+  -->CAM_SET_BAR|[&_ahTok];[&hitPointsBar];[$_ahNew.Raw];[$_ahDelta.Raw]
+  --<|
+
+  --/|Set a token bar with the configured method: absolute value for ScriptCards, relative change for token-mod and alterbars.
+  --:CAM_SET_BAR|tokenId;bar;newValue;delta
+  --?"[&damageApplyMethod]" -eq "token-mod"|CAM_SB_TOKENMOD
+  --?"[&damageApplyMethod]" -eq "alterbars"|CAM_SB_ALTERBARS
+  --!t:[%1%]|bar[%2%]_value:[%3%]
+  --<|
+  --:CAM_SB_TOKENMOD|
+  --?[%4%] -lt 0|CAM_SB_TOKENMOD_NEG
+  --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|+[%4%]
+  --<|
+  --:CAM_SB_TOKENMOD_NEG|
+  --@token-mod|_ignore-selected _ids [%1%] _set bar[%2%]_value|[%4%]
+  --<|
+  --:CAM_SB_ALTERBARS|
+  --@alter|_target|[%1%] _bar|[%2%] _amount|[%4%] _show|none
+  --<|
+
+  --/|=========================================================================================================
+  --/|Rests
+
+  --:DO_SHORT_REST|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&hitDieRolls|
+  --=hitDiceUsed|0
+  --=hitpointsRegained|0
+  --:CONTINUE_SHORT_RESTING|
+  --&_wt|self
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#leftsub|Short Rest
+  --&_hd|[*S:hit_dice]
+  --+Current Hit Points|[*S:hp]
+  --+Max Hit Points|[*S:hp^]
+  --+Hit Dice Available|[&_hd]
+  --?"[&hitDieRolls]" -eq ""|SKIP_SHOW_HD_ROLLS
+  --+Hit Die Roll(s)|[&hitDieRolls]
+  --:SKIP_SHOW_HD_ROLLS|
+  --?[&_hd] -lt 1|SKIP_SHOW_HITDIE_BUTTON
+  --+|[c][rbutton]Spend Hit Die::SPEND_HIT_DIE[/rbutton][/c]
+  --:SKIP_SHOW_HITDIE_BUTTON|
+  --+|[c][rbutton]Complete Short Rest::COMPLETE_SHORT_REST[/rbutton][/c]
+  --X|
+
+  --:SPEND_HIT_DIE|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --?[*S:hit_dice] -lt 1|CONTINUE_SHORT_RESTING
+  --=HitDieRoll|1d[*S:hitdietype] + [*S:constitution_mod] [CON] {MIN:0}
+  --=hitDiceUsed|[$hitDiceUsed] + 1
+  --=hitpointsRegained|[$hitpointsRegained] + [$HitDieRoll]
+  --=NewHitPoints|[*S:hp] + [$HitDieRoll] {MAX:[*S:hp^]}
+  --&hitDieRolls|+[$HitDieRoll][&SPACE]
+  --!a:[&AMCharacterId]|hp:[$NewHitPoints]
+  --!a:[&AMCharacterId]|hit_dice:-=1
+  --^CONTINUE_SHORT_RESTING|
+
+  --:COMPLETE_SHORT_REST|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&_wt|
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#leftsub|Takes a short rest
+  --?[$hitDiceUsed] -eq 0|SKIP_HDUSED
+  --+Hit Dice|[$hitDiceUsed.Raw] expended to regain [$hitpointsRegained.Raw] HP
+  --:SKIP_HDUSED|
+  -->RESTORE_WARLOCK_SPELLSLOTS|
+  -->RESET_RESOURCES_ON_REST|[&AMCharacterId];s;[&ReportResourceReset]
+  --X|
+
+  --:DO_LONG_REST|
+  --?"[&AMOriginalSendingPlayer]" -ne "[&SendingPlayerID]"|YOU_CANNOT_DO_THAT
+  --&_wt|
+  -->CAM_CARD_RESET|
+  --#emotestate|hidden
+  --#leftsub|Takes a long rest
+  --!a:[&AMCharacterId]|hp:[*S:hp^]
+  --+Rest:|All hitpoints healed
+  -->RESET_SPELL_SLOTS|
+  -->RESTORE_HIT_DICE|
+  --?"[&UseAMAShadowdarkSystem]" -ne "1" -or "[&AMClass]" -ne "Wizard"|LONG_REST_SKIP_SD
+  -->_LibAMA_SHADOWDARK_SPELL_CLEAR_INNATE|[&AMCharacterId]
+  --+|Rest: Failed spells restored
+  --:LONG_REST_SKIP_SD|
+  -->RESET_RESOURCES_ON_REST|[&AMCharacterId];l;[&ReportResourceReset]
+  --X|
+
+  --/|On the OGL sheet, lvlN_slots_expended holds the slots remaining, so a long rest sets it back to the total.
+  --:RESET_SPELL_SLOTS|
+  -->CAM_LOAD_SLOTS|
+  --&_rsAny|0
+  --%_rs|1;9
+  --?[&A_lvl[&_rs]_slots_total] -lt 1|RSS_NEXT
+  --&_rsAny|1
+  --?"[&A_lvl[&_rs]_slots_expended]" -eq "[&A_lvl[&_rs]_slots_total]"|RSS_NEXT
+  --!a:[&AMCharacterId]|lvl[&_rs]_slots_expended:[&A_lvl[&_rs]_slots_total]
+  --:RSS_NEXT|
+  --%|
+  --?"[&_rsAny]" -eq "1"|+Rest:;Spell slots restored
+  --<|
+
+  --:RESTORE_HIT_DICE|
+  --&_hd|[*S:hit_dice]
+  --&_hdMax|[*S:hit_dice^]
+  --?"[&_hdMax]" -eq ""|<
+  --?[&_hd] -ge [&_hdMax]|<
+  --=HD_TO_RESTORE|[*S:level] / 2 {FLOOR} {MIN:1}
+  --=NEW_HITDICE|[&_hd] + [$HD_TO_RESTORE] {MAX:[&_hdMax]}
+  --=REST_HD|[$NEW_HITDICE] - [&_hd]
+  --!a:[&AMCharacterId]|hit_dice:[$NEW_HITDICE.Raw]
+  --+Rest:|Restored [$REST_HD] hit dice
+  --<|
+
+  --/|Pact Magic slots come back on a short rest: 1 slot at warlock level 1, 2 at 2-10, 3 at 11-16 and 4 at 17+.
+  --:RESTORE_WARLOCK_SPELLSLOTS|
+  --?[&WarlockLevel] -lt 1|<
+  --&_wlSlots|1
+  --?[&WarlockLevel] -ge 2|&_wlSlots;2
+  --?[&WarlockLevel] -ge 11|&_wlSlots;3
+  --?[&WarlockLevel] -ge 17|&_wlSlots;4
+  --&_wlRem|[*S:lvl[&PactLevel]_slots_expended]
+  --&_wlTot|[*S:lvl[&PactLevel]_slots_total]
+  --?"[&_wlRem]" -eq ""|&_wlRem;0
+  --?"[&_wlTot]" -eq "" -or [&_wlRem] -ge [&_wlTot]|<
+  --=_wlNew|[&_wlRem] + [&_wlSlots] {MAX:[&_wlTot]}
+  --!a:[&AMCharacterId]|lvl[&PactLevel]_slots_expended:[$_wlNew.Raw]
+  --+Rest:|[&_wlSlots] level [&PactLevel] Pact Magic slots restored
+  --<|
+
+  --:RESET_RESOURCES_ON_REST|CharacterID;RestType (S or L);Report? (y or n)
+  --&_LIB_REST_TYPE|UNKNOWN
+  --?"[%2%]" -eq "L" -or "[%2%]" -eq "l"|>RESET_RESOURCES_ON_REST;[%1%];s;[%3%]
+  --?"[%2%]" -eq "S" -or "[%2%]" -eq "s"|&_LIB_REST_TYPE;short
+  --?"[%2%]" -eq "L" -or "[%2%]" -eq "l"|&_LIB_REST_TYPE;long
+  --?"[&_LIB_REST_TYPE]" -eq "UNKNOWN"|<
+  --?"[*[%1%]:class_resource_reset]" -ne "[&_LIB_REST_TYPE]"|_LibAMA_RESET_SKIPCLASS
+  --?"[*[%1%]:class_resource]" -eq "[*[%1%]:class_resource^]"|_LibAMA_RESET_SKIPCLASS
+  --!a:[%1%]|class_resource:[*[%1%]:class_resource^]
+  --?"[%3%]" -eq "y"|+;Resource [*[%1%]:class_resource_name] reset to [*[%1%]:class_resource^].
+  --:_LibAMA_RESET_SKIPCLASS|
+  --?"[*[%1%]:other_resource_reset]" -ne "[&_LIB_REST_TYPE]"|_LibAMA_RESET_SKIPOTHER
+  --?"[*[%1%]:other_resource]" -eq "[*[%1%]:other_resource^]"|_LibAMA_RESET_SKIPOTHER
+  --!a:[%1%]|other_resource:[*[%1%]:other_resource^]
+  --?"[%3%]" -eq "y"|+;Resource [*[%1%]:other_resource_name] reset to [*[%1%]:other_resource^].
+  --:_LibAMA_RESET_SKIPOTHER|
+  --Rfirst|[%1%];repeating_resource
+  --?"[*R:resource_left_name]" -eq "NoRepeatingAttributeLoaded"|<
+  --:_LibAMA_RESET_REPEAT|
+  --?"[*R:resource_left_reset]" -ne "[&_LIB_REST_TYPE]"|_LIB_AMA_RESET_SKIP_LEFT
+  --?"[*R:resource_left]" -eq "[*R:resource_left^]"|_LIB_AMA_RESET_SKIP_LEFT
+  --!a:[%1%]|[*R>resource_left]:[*R:resource_left^]
+  --?"[%3%]" -eq "y"|+;Resource [*R:resource_left_name] reset to [*R:resource_left^].
+  --:_LIB_AMA_RESET_SKIP_LEFT|
+  --?"[*R:resource_right_reset]" -ne "[&_LIB_REST_TYPE]"|_LIB_AMA_RESET_SKIP_RIGHT
+  --?"[*R:resource_right]" -eq "[*R:resource_right^]"|_LIB_AMA_RESET_SKIP_RIGHT
+  --!a:[%1%]|[*R>resource_right]:[*R:resource_right^]
+  --?"[%3%]" -eq "y"|+;Resource [*R:resource_right_name] reset to [*R:resource_right^].
+  --:_LIB_AMA_RESET_SKIP_RIGHT|
+  --Rnext|
+  --?"[*R:resource_left_name]" -ne "NoRepeatingAttributeLoaded"|_LibAMA_RESET_REPEAT
+  --<|
+
+  --/|=========================================================================================================
+  --/| FUNCTIONS
+  --/|=========================================================================================================
+
+  --/|Reset the card for a new result. Every entry point calls this because reentry keeps the last card's settings.
+  --/|Set _wt first: blank for a public card, self, or gm.
+  --:CAM_CARD_RESET|
+  --#hidecard|0
+  --#whisper|[&_wt]
+  --#emotetext|
+  --#emotestate|visible
+  --#targettoken|
+  --#title|[*S:character_name]
+  --#leftsub|
+  --#rightsub|
+  --#buttonpadding|[&defaultButtonPadding]
+  --<|
+
+  --/|Results for NPCs go only to the sender when AllNPCActionsToSender is 1
+  --:CAM_PUBLIC_WHISPER|
+  --&_wt|
+  --?"[&AMIsNPC]" -eq "1" -and "[&AllNPCActionsToSender]" -eq "1"|&_wt;self
+  --<|
+
+  --/|Split an action payload (encoded name, a pipe, a target id) into _enc, _dec and _tgt
+  --:CAM_SPLIT_PAYLOAD|
+  --&_tgt|NONE
+  --~_encIn|string;before;|;[&reentryval]
+  --~_tgt|string;after;|;[&reentryval]
+  --?"[&_tgt]" -eq "" -or "[&_tgt]" -eq "[&reentryval]"|&_tgt;NONE
+  --:CAM_SPLIT_NAME|
+  --&_enc|[&_encIn]
+  -->CAM_DEC|
+  --<|
+
+  --/|Names in button payloads cannot contain semicolons, parentheses or plus signs, so they are encoded.
+  --:CAM_ENC|
+  --&_enc|[&_encIn(replaceall,;,-!-!-)]
+  --&_enc|[&_enc(replaceall,(,-!lpar!-)]
+  --&_enc|[&_enc(replaceall,),-!rpar!-)]
+  --&_enc|[&_enc(replaceall,+,-!plus!-)]
+  --<|
+
+  --:CAM_DEC|
+  --&_dec|[&_encIn(replaceall,-!-!-,;)]
+  --&_dec|[&_dec(replaceall,-!lpar!-,()]
+  --&_dec|[&_dec(replaceall,-!rpar!-,))]
+  --&_dec|[&_dec(replaceall,-!plus!-,+)]
+  --<|
+
+  --/|Append a roll term to a roll string variable: value with a label. Blank and 0 values add nothing.
+  --:CAM_TERM|var;value;label
+  --&_tv|
+  --&_tv|[%2%]
+  --?"[&_tv]" -eq "" -or "[&_tv]" -eq "0" -or "[&_tv]" -eq "+0" -or "[&_tv]" -eq "-0"|<
+  --?"[&_tv(0,1)]" -eq "+"|&_tv;[&_tv(1,99)]
+  --?"[&_tv(0,1)]" -eq "-"|CAM_TERM_NEG
+  --&[%1%]|+ + [&_tv] [&obrac][%3%][&cbrac]
+  --<|
+  --:CAM_TERM_NEG|
+  --&[%1%]|+ [&_tv] [&obrac][%3%][&cbrac]
+  --<|
+
+  --/|Ability modifier. Input _abSrc: an attribute like strength_mod (from the sheet's attack fields), "spell" for the
+  --/|spellcasting ability, or 0 / blank for none. Sets _abName, _abMod and _abLabel (like [STR]).
+  --:CAM_ABILITY|
+  --&_abName|
+  --&_abMod|0
+  --&_abLabel|
+  --&_ab|[&_abSrc]
+  --?"[&_ab]" -ne "spell"|CAM_AB_CHECK
+  --?"[&SpellAbilityAttr]" -ne ""|CAM_AB_SPELL_KNOWN
+  --&_sca|[*S:spellcasting_ability]
+  --&_sca|[&_sca(after,{)]
+  --&SpellAbilityAttr|[&_sca(before,})]
+  --:CAM_AB_SPELL_KNOWN|
+  --&_ab|[&SpellAbilityAttr]
+  --:CAM_AB_CHECK|
+  --?"[&_ab]" -ninc "_mod"|<
+  --&_ab|[&_ab(after,{)]
+  --&_ab|[&_ab(before,})]
+  --&_ab|[&_ab(before,+)]
+  --&_ab|[&_ab(before,*)]
+  --&_abName|[&_ab]
+  --&_abMod|
+  --&_abMod|[*S:[&_ab]]
+  --?"[&_abMod]" -eq ""|&_abMod;0
+  --&_ab3|[&_ab(0,3)]
+  --&_abLabel|[&_ab3(touppercase)]
+  --<|
+
+  --/|Roll type from the menu's advantage toggle, or from the sheet's toggle when the menu does not handle it.
+  --:CAM_ROLLTYPE|
+  --&rollType|1d20
+  --?"[&selfHandleAdvantageMode]" -eq "1"|CAM_RT_SELF
+  --&_advT|[*S:advantagetoggle]
+  --?"[&_advT]" -inc "advantage"|&rollType;2d20kh1
+  --?"[&_advT]" -inc "disadvantage"|&rollType;2d20kl1
+  --<|
+  --:CAM_RT_SELF|
+  --?"[&currentAdvantageMode]" -eq "1"|&rollType;2d20kh1
+  --?"[&currentAdvantageMode]" -eq "2"|&rollType;2d20kl1
+  --<|
+
+  --/|Load the target: AC (npc_ac for NPCs), resistance lists and status marker modifiers.
+  --/|An attackermode marker on the target combines with the roll type (advantage and disadvantage cancel).
+  --:CAM_LOAD_TARGET|tokenId
+  --&T_AC|10
+  --&T_VULN|
+  --&T_RES|
+  --&T_IMM|
+  --&TNPC_ATKMOD| --&TNPC_DMGMOD| --&TNPC_ACMOD| --&TNPC_ROLLMODE| --&TNPC_ATTACKAGAINSTMODE|
+  --&TNPC_RESISTS| --&TNPC_VULNS| --&TNPC_IMMUNES|
+  --=AC|10
+  --?"[%1%]" -eq "NONE" -or "[%1%]" -eq ""|<
+  --#targettoken|[%1%]
+  --&_tNpc|[*T:npc]
+  --?"[&_tNpc]" -ne "1"|CAM_LT_PC_AC
+  --&T_AC|[*T:npc_ac]
+  --^CAM_LT_AC_DONE|
+  --:CAM_LT_PC_AC|
+  --&T_AC|[*T:ac]
+  --:CAM_LT_AC_DONE|
+  --?"[&T_AC]" -eq ""|&T_AC;10
+  --?"[&UseResistances]" -ne "1"|CAM_LT_MARKERS
+  --&T_VULN|[*T:npc_vulnerabilities]
+  --&T_RES|[*T:npc_resistances]
+  --&T_IMM|[*T:npc_immunities]
+  --:CAM_LT_MARKERS|
+  -->DETERMINE_NPC_STATUS_MODIFIERS|[%1%];T
+  --=AC|[&T_AC] [&TNPC_ACMOD]
+  --?"[&TNPC_ATTACKAGAINSTMODE]" -eq "" -or "[&TNPC_ATTACKAGAINSTMODE]" -eq "1d20" -or "[&TNPC_ATTACKAGAINSTMODE]" -eq "[&rollType]"|<
+  --?"[&rollType]" -eq "1d20"|&rollType;[&TNPC_ATTACKAGAINSTMODE]|&rollType;1d20
+  --<|
+
+  --/|Attack roll line. The AC is hidden from players when sendGmInfo is 1 (the GM gets a whisper with it).
+  --:CAM_ATTACK_LINE|title;rollVar
+  --?"[&sendGmInfo]" -eq "1"|CAM_AL_GM
+  --+[%1%]|rolled [$[%2%]] vs AC [b][$AC.Total][/b]
+  --<|
+  --:CAM_AL_GM|
+  --+[%1%]|rolled [$[%2%]] vs the target's AC
+  --*[%1%]|rolled [$[%2%]] vs AC [b][$AC.Total][/b]
+  --<|
+
+  --/|Critical fail output, with an optional rollable fail table. Table text can contain an inline roll in double brackets.
+  --:CAM_FAIL|tableName;damageRoll
+  --+Critical Fail!|You rolled a 1 on your attack roll.
+  --?"[&UseFailTables]" -ne "1" -or "[%1%]" -eq ""|<
+  --=_fail|[T#[%1%]]
+  --&_ft|[$_fail.tableEntryText]
+  --?"[&_ft]" -ninc "[&obrac][&obrac]"|CAM_FAIL_TEXT
+  --~_ft1|string;before;[&obrac][&obrac];[&_ft]
+  --~_ft2|string;after;[&cbrac][&cbrac];[&_ft]
+  --~_ftRoll|string;before;[&cbrac][&cbrac];[&_ft]
+  --~_ftRoll|string;after;[&obrac][&obrac];[&_ftRoll]
+  --=_failRoll|[&_ftRoll]
+  --&_ft|[&_ft1][$_failRoll][&_ft2]
+  --:CAM_FAIL_TEXT|
+  --+|[&_ft]
+  --?"[&_ft]" -ninc "Roll for damage" -or "[%2%]" -eq ""|<
+  --=_failDmg|[%2%]
+  --+Damage:|[$_failDmg]
+  --<|
+
+  --/|Damage modifier text for one damage type against the loaded target. Sets the named variable to roll text
+  --/|such as " * 2 [Vulnerable]". Magical, silvered and adamantine attacks bypass the matching resistances.
+  --:CAM_DMG_MODS|retVar;damageType;magical;silver;adamantine
+  --&[%1%]|
+  --?"[&UseResistances]" -ne "1" -or "[%2%]" -eq ""|<
+  --&_dmType|[%2%]
+  --&_dmMag|[%3%]
+  --&_dmSil|[%4%]
+  --&_dmAda|[%5%]
+  --&_dmOut|
+  --&_dmList|[&T_VULN];[&TNPC_VULNS]
+  --&_dmKind|V
+  -->CAM_DMG_LIST|
+  --?"[&_dmHit]" -eq "1"|&_dmOut;+ * 2 [Vulnerable]
+  --&_dmList|[&T_RES];[&TNPC_RESISTS]
+  --&_dmKind|R
+  -->CAM_DMG_LIST|
+  --?"[&_dmHit]" -eq "1"|&_dmOut;+ \ 2 [Resistant]
+  --&_dmList|[&T_IMM];[&TNPC_IMMUNES]
+  --&_dmKind|I
+  -->CAM_DMG_LIST|
+  --?"[&_dmHit]" -eq "1"|&_dmOut;+ * 0 [Immune]
+  --&[%1%]|[&_dmOut]
+  --<|
+
+  --/|Check one semicolon-separated list (sheet entries, then marker entries) for _dmType. Sets _dmHit to 0 or 1.
+  --:CAM_DMG_LIST|
+  --&_dmHit|0
+  --?"[&_dmList]" -ninc "[&_dmType]"|<
+  --#parameterdelimiter|!!
+  --~|array!!fromstring!!_DL!!;!![&_dmList]
+  --#parameterdelimiter|;
+  --?[@_DL(length)] -lt 1|<
+  --%_dmItem|foreach;_DL
+  --?"[&_dmItem]" -ninc "[&_dmType]"|CAM_DL_NEXT
+  --&_dmCond|0
+  --?"[&_dmItem]" -inc "silver" -or "[&_dmItem]" -inc "adamantine" -or "[&_dmItem]" -inc "magical"|&_dmCond;1
+  --?"[&_dmCond]" -eq "0"|CAM_DL_MATCH
+  --&_dmBypass|0
+  --?"[&_dmItem]" -inc "adamantine" -and "[&_dmAda]" -eq "1"|&_dmBypass;1
+  --?"[&_dmItem]" -inc "silver" -and "[&_dmSil]" -eq "1"|&_dmBypass;1
+  --?"[&_dmItem]" -inc "magical" -and "[&_dmMag]" -eq "1"|&_dmBypass;1
+  --?"[&_dmKind]" -eq "V" -and "[&_dmBypass]" -eq "1"|CAM_DL_MATCH
+  --?"[&_dmKind]" -ne "V" -and "[&_dmBypass]" -eq "0"|CAM_DL_MATCH
+  --^CAM_DL_NEXT|
+  --:CAM_DL_MATCH|
+  --&_dmHit|1
+  --:CAM_DL_NEXT|
+  --%|
+  --<|
+
+  --/|Status marker modifiers for a token (see statusmod_ settings). Prefix A is the attacker, T the target.
+  --:DETERMINE_NPC_STATUS_MODIFIERS|TokenID;A for Attacker or T for Target
+  --&[%2%]NPC_ATKMOD| --&[%2%]NPC_DMGMOD| --&[%2%]NPC_ACMOD| --&[%2%]NPC_ROLLMODE| --&[%2%]NPC_ATTACKAGAINSTMODE|
+  --&[%2%]NPC_RESISTS| --&[%2%]NPC_VULNS| --&[%2%]NPC_IMMUNES|
+  --?"[&useTokenMarkersForNPCModifiers]" -ne "1"|<
+  --&_markers|[*[%1%]:t-statusmarkers]
+  --?"[&_markers]" -eq ""|<
+  --~|array;fromstring;_tokenMarkers;,;[&_markers]
+  --?[@_tokenMarkers(length)] -lt 1|<
+  --%_mk|foreach;_tokenMarkers
+  --~_markerName|string;before;@;[&_mk]
+  --?"[&statusmod_[&_markerName]]" -eq ""|DNSM_NEXT
+  --~_param|string;split;:;[&statusmod_[&_markerName]]
+  --?"[&_param1]" -eq "attack"|&[%2%]NPC_ATKMOD;+ [&_param2]
+  --?"[&_param1]" -eq "damage"|&[%2%]NPC_DMGMOD;+ [&_param2]
+  --?"[&_param1]" -eq "ac"|&[%2%]NPC_ACMOD;+ [&_param2]
+  --?"[&_param1]" -eq "rollmode" -and "[&_param2]" -eq "d"|&[%2%]NPC_ROLLMODE;2d20kl1
+  --?"[&_param1]" -eq "rollmode" -and "[&_param2]" -eq "a"|&[%2%]NPC_ROLLMODE;2d20kh1
+  --?"[&_param1]" -eq "rollmode" -and "[&_param2]" -eq "n"|&[%2%]NPC_ROLLMODE;1d20
+  --?"[&_param1]" -eq "attackermode" -and "[&_param2]" -eq "d"|&[%2%]NPC_ATTACKAGAINSTMODE;2d20kl1
+  --?"[&_param1]" -eq "attackermode" -and "[&_param2]" -eq "a"|&[%2%]NPC_ATTACKAGAINSTMODE;2d20kh1
+  --?"[&_param1]" -eq "resist"|&[%2%]NPC_RESISTS;+ [&_param2]
+  --?"[&_param1]" -eq "immune"|&[%2%]NPC_IMMUNES;+ [&_param2]
+  --?"[&_param1]" -eq "vuln"|&[%2%]NPC_VULNS;+ [&_param2]
+  --:DNSM_NEXT|
+  --%|
+  --~|array;define;_tokenMarkers
+  --<|
+
+  --/|Active global attack modifiers into PC_GAM (roll text). Each term ends in # so it does not count toward a natural 20.
+  --:CAM_GLOBAL_ATTACK_MODS|
+  --&PC_GAM|
+  --?"[&AMIsNPC]" -eq "1"|<
+  -->CAM_GLOBAL_SIMPLE_MODS|repeating_tohitmod;attack;PC_GAM;SGAM
+  --<|
+
+  --/|Active global modifiers of one section into a roll text variable: section;field prefix;variable;setting code
+  --:CAM_GLOBAL_SIMPLE_MODS|section;prefix;variable;settingCode
+  --&[%3%]|
+  --&_gmOut|
+  --&_gmSeen|^^
+  --~|array;fullrepeatingsection;_GMR;[&AMCharacterId];[%1%];global_[%2%]_name:global_[%2%]_roll:global_[%2%]_active_flag;^~^
+  --?[@_GMR(length)] -lt 1|<
+  --%_gr|foreach;_GMR
+  --?"[&_gr(split,^~^,2)]" -ne "1"|CAM_GSM_NEXT
+  --&_gmRoll|[&_gr(split,^~^,1)]
+  --?"[&_gmRoll]" -eq ""|CAM_GSM_NEXT
+  -->CAM_GM_NAME|[&_gr(split,^~^,0)]
+  --?"[&_gmSeen]" -inc "^^[&_gmName]^^"|CAM_GSM_NEXT
+  --&_gmSeen|+[&_gmName]^^
+  --&_gmOut|+ + [&_gmRoll]# [&obrac][&_gmName][&cbrac]
+  --:CAM_GSM_NEXT|
+  --%|
+  --~|array;define;_GMR
+  --&[%3%]|[&_gmOut]
+  --<|
+
+  --/|Active global damage modifiers into PC_GDM, and PC_GDM_CRIT (which adds the critical damage dice)
+  --:CAM_GLOBAL_DAMAGE_MODS|
+  --&PC_GDM|
+  --&PC_GDM_CRIT|
+  --?"[&AMIsNPC]" -eq "1"|<
+  --&_gmSeen|^^
+  --~|array;fullrepeatingsection;_GMR;[&AMCharacterId];repeating_damagemod;global_damage_name:global_damage_damage:global_damage_critical_damage:global_damage_type:global_damage_active_flag;^~^
+  --?[@_GMR(length)] -lt 1|<
+  --%_gr|foreach;_GMR
+  --?"[&_gr(split,^~^,4)]" -ne "1"|CAM_GDM_NEXT
+  --&_gmRoll|[&_gr(split,^~^,1)]
+  --&_gmCrit|[&_gr(split,^~^,2)]
+  --&_gmType|[&_gr(split,^~^,3)]
+  -->CAM_GM_NAME|[&_gr(split,^~^,0)]
+  --?"[&_gmSeen]" -inc "^^[&_gmName]^^"|CAM_GDM_NEXT
+  --&_gmSeen|+[&_gmName]^^
+  --?"[&_gmRoll]" -eq ""|CAM_GDM_CRIT
+  --&_gmPiece|
+  --&_gmPiece|+ + [&_gmRoll]#
+  --?"[&_gmType]" -ne ""|&_gmPiece;+ [&_gmType] damage
+  --&_gmPiece|+ [&obrac][&_gmName][&cbrac]
+  --&PC_GDM|+[&_gmPiece]
+  --&PC_GDM_CRIT|+[&_gmPiece]
+  --:CAM_GDM_CRIT|
+  --?"[&_gmCrit]" -eq ""|CAM_GDM_NEXT
+  --&PC_GDM_CRIT|+ + [&_gmCrit]# CRIT [&obrac][&_gmName][&cbrac]
+  --:CAM_GDM_NEXT|
+  --%|
+  --~|array;define;_GMR
+  --<|
+
+  --/|Modifier names go inside roll text: apostrophes and hyphens are swapped for look-alike characters.
+  --:CAM_GM_NAME|name
+  --&_gmName|[%1%]
+  --~_gmName|string;replaceall;';’;[&_gmName]
+  --~_gmName|string;replaceall;-;‑;[&_gmName]
+  --<|
+
+  --/|=========================================================================================================
+  --/|Menu building
+
+  --/|Class levels. Sets SorcererLevel, WarlockLevel, WizardLevel, BardLevel, DruidLevel, ClericLevel, RangerLevel,
+  --/|PaladinLevel, FighterLevel, BarbarianLevel, MonkLevel, RogueLevel, ArtificerLevel, WizLevel, SorcLevel and PactLevel.
+  --:CAM_LOAD_CLASS_LEVELS|
+  --&SorcererLevel|0 --&WarlockLevel|0 --&WizardLevel|0 --&BardLevel|0 --&DruidLevel|0 --&ClericLevel|0 --&RangerLevel|0
+  --&PaladinLevel|0 --&FighterLevel|0 --&BarbarianLevel|0 --&MonkLevel|0 --&RogueLevel|0 --&ArtificerLevel|0
+  --&AMClass|
+  --&PactLevel|0
+  --?"[&AMIsNPC]" -eq "1"|CAM_CL_DONE
+  --&AMClass|[*S:class]
+  --?"[&AMClass]" -ne ""|&[&AMClass]Level;[*S:base_level]
+  --&A_multiclass1| --&A_multiclass2| --&A_multiclass3|
+  --&A_multiclass1_flag| --&A_multiclass2_flag| --&A_multiclass3_flag|
+  --~|array;define;_MC
+  --~|array;attributes;_MC;[&AMCharacterId];multiclass
+  --?[@_MC(length)] -lt 1|CAM_CL_DONE
+  --%_mca|foreach;_MC
+  --&A_[*O:[&_mca]:attribute:name]|[*O:[&_mca]:attribute:current]
+  --%|
+  --~|array;define;_MC
+  --?"[&A_multiclass1_flag]" -eq "1" -and "[&A_multiclass1]" -ne ""|&[&A_multiclass1]Level;[&A_multiclass1_lvl]
+  --?"[&A_multiclass2_flag]" -eq "1" -and "[&A_multiclass2]" -ne ""|&[&A_multiclass2]Level;[&A_multiclass2_lvl]
+  --?"[&A_multiclass3_flag]" -eq "1" -and "[&A_multiclass3]" -ne ""|&[&A_multiclass3]Level;[&A_multiclass3_lvl]
+  --:CAM_CL_DONE|
+  --&WizLevel|[&WizardLevel]
+  --&SorcLevel|[&SorcererLevel]
+  --?[&WarlockLevel] -lt 1|<
+  --=_pact|[&WarlockLevel] / 2 {CEIL} {MAX:5}
+  --&PactLevel|[$_pact.Raw]
+  --<|
+
+  --/|Spell slot totals and remaining for levels 1 to 9 into A_lvlN_slots_total and A_lvlN_slots_expended
+  --:CAM_LOAD_SLOTS|
+  --%_sl|1;9
+  --&A_lvl[&_sl]_slots_total|0
+  --&A_lvl[&_sl]_slots_expended|0
+  --%|
+  --~|array;define;_SLA
+  --~|array;attributes;_SLA;[&AMCharacterId];lvl
+  --?[@_SLA(length)] -lt 1|<
+  --%_sla|foreach;_SLA
+  --&_slName|[*O:[&_sla]:attribute:name]
+  --?"[&_slName]" -ninc "_slots_"|CAM_LS_NEXT
+  --&A_[&_slName]|[*O:[&_sla]:attribute:current]
+  --:CAM_LS_NEXT|
+  --%|
+  --~|array;define;_SLA
+  --%_sl|1;9
+  --?"[&A_lvl[&_sl]_slots_total]" -eq ""|&A_lvl[&_sl]_slots_total;0
+  --?"[&A_lvl[&_sl]_slots_expended]" -eq ""|&A_lvl[&_sl]_slots_expended;0
+  --%|
+  --<|
+
+  --/|Set of ability names on a mule character, as a hash table of name to 1. A missing mule gives an empty set.
+  --:CAM_LOAD_MULE|muleName;hashName
+  --~|hashtable;clear;[%2%]
+  --?"[%1%]" -eq "" -or "[%1%]" -eq "none"|<
+  --&_muleId|
+  --~|array;objects:character;_MULEC;[%1%]
+  --?[@_MULEC(length)] -lt 1|<
+  --%_mc|foreach;_MULEC
+  --?"[*O:[&_mc]:character:name]" -eq "[%1%]"|&_muleId;[&_mc]
+  --%|
+  --~|array;define;_MULEC
+  --?"[&_muleId]" -eq ""|<
+  --~|array;define;_MULEA
+  --~|array;abilities;_MULEA;[&_muleId]
+  --?[@_MULEA(length)] -lt 1|<
+  --%_ma|foreach;_MULEA
+  --~|hashtable;set;[%2%];[*O:[&_ma]:ability:name]==1
+  --%|
+  --~|array;define;_MULEA
+  --<|
+
+  --/|Emit a menu section from _list (one chat row with the section title and the buttons)
+  --:CAM_EMIT|title
+  --?[&_list(length)] -lt 1|<
+  --+[%1%]|[BR][&_list]
+  --<|
+
+  --:BuildCharacterSummary|
+  --?"[&AMIsNPC]" -eq "1"|CAM_NPC_SUMMARY_TEXT
+  --&CharSummaryText|[t width='100%' align='left'][tr][td valign='top' align='left'][p style='font-size:8pt; margin-top:2px; margin-left:3px; margin-bottom:3px; line-height:1.05em;'][*S:race] [*S:class_display][/p][/td][td valign='top' align='right' width='60%'][p style='font-size:8pt; margin-top:2px; margin-right:3px; margin-bottom:3px; line-height:1.05em;'][&ACImage][*S:ac], [&HPImage][*S:hp]/[*S:hp^], [&SpeedImage][*S:speed][/p][/td][/tr][/t]
+  -->REPLACE_WORDS_WITH_EMOJIS|CharSummaryText
+  --<|
+  --:CAM_NPC_SUMMARY_TEXT|
+  --&CharSummaryText|[t width='100%' align='left'][tr][td valign='top' align='left'][p style='font-size:8pt; margin-top:2px; margin-left:3px; margin-bottom:3px; line-height:1.05em;']CR[*S:npc_challenge] [*S:npc_type][/p][/td][td valign='top' align='right' width='60%'][p style='font-size:8pt; margin-top:2px; margin-right:3px; margin-bottom:3px; line-height:1.05em;'][&ACImage][*S:npc_ac], [&HPImage][*S:t-bar[&hitPointsBar]_value]/[*S:t-bar[&hitPointsBar]_max], [&SpeedImage][*S:npc_speed][/p][/td][/tr][/t]
+  -->REPLACE_WORDS_WITH_EMOJIS|CharSummaryText
+  --<|
+
+  --:REPLACE_WORDS_WITH_EMOJIS|Input variable NAME (not the variable reference). Will be updated in place
+  --?[&UseEmojisToReplaceText] -ne 1|<
+  --&_work|[&[%1%]]
+  --&_work|[&_work(replaceall,AC:,[&emoShield])]
+  --&_work|[&_work(replaceall,HP:,[&emoHeart])]
+  --&_work|[&_work(replaceall,Speed:,[&emoSpeed])]
+  --&[%1%]|[&_work]
+  --<|
+
+  --:BUILD_SAVES_AND_SKILLS_BUTTONS|
+  --&_advMenu|[&QB]Roll Type?|Normal|Advantage|Disadvantage[&QE]
+  --&_skillMenu|[&QB]Skill to roll?|Acrobatics|Animal Handling,animal_handling|Arcana|Athletics|Deception|History|Insight|Intimidation|Investigation|Medicine|Nature|Perception|Performance|Persuasion|Religion|Sleight of Hand,sleight_of_hand|Stealth|Survival[&QE]
+  --&_saveMenu|[&QB]Saving Throw Type?|Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma[&QE]
+  --&_toolButton|
+  --~|array;define;_TOOLS
+  --~|array;fromrepeatingsection;_TOOLS;[&AMCharacterId];repeating_tool;toolname
+  --&_toolOpts|
+  --&_toolOne|
+  --=_toolCount|0
+  --?[@_TOOLS(length)] -lt 1|CAM_SAS_BUTTONS
+  --%_tl|foreach;_TOOLS
+  --?"[&_tl]" -eq ""|CAM_SAS_TOOL_NEXT
+  --&_toolOpts|+|[&_tl],[&_tl]
+  --&_toolOne|[&_tl]
+  --=_toolCount|[$_toolCount.Raw] + 1
+  --:CAM_SAS_TOOL_NEXT|
+  --%|
+  --~|array;define;_TOOLS
+  --?[$_toolCount.Raw] -lt 1|CAM_SAS_BUTTONS
+  --&_toolPick|[&QB]Tool to roll?[&_toolOpts][&QE]
+  --?[$_toolCount.Raw] -eq 1|&_toolPick;[&_toolOne]
+  --&_toolButton|[&NB] [rbutton:Execute a Tool Check][&ToolCheckImage]::TOOL_CHECK;[&_toolPick]|[&_advMenu][/rbutton]
+  --:CAM_SAS_BUTTONS|
+  --&savesAndSkills|[rbutton:Execute a Skill Check][&SkillCheckImage]::SKILL_CHECK;[&_skillMenu]|[&_advMenu][/rbutton] [&_toolButton] [&NB] [rbutton][&SavingThrowImage]::SAVING_THROW;[&_saveMenu]|[&_advMenu][/rbutton]
+  --<|
+
+  --/|Global modifier toggle buttons, one column per enabled section
+  --:CAM_GLOBAL_MOD_TABLE|
+  --&_gmHead|
+  --&_gmCells|
+  -->CAM_GM_BUTTONS|repeating_tohitmod;attack;a;SGAM;ATK
+  -->CAM_GM_BUTTONS|repeating_damagemod;damage;d;SGDM;DMG
+  -->CAM_GM_BUTTONS|repeating_acmod;ac;c;SGCM;AC
+  -->CAM_GM_BUTTONS|repeating_savemod;save;s;SGSM;SAVE
+  -->CAM_GM_BUTTONS|repeating_skillmod;skill;k;SGKM;SKILL
+  --?[&_gmCells(length)] -lt 1|<
+  --#buttonpadding|[&smallButtonPadding]
+  --+|[p style='text-align:center; font-weight:bold; margin-bottom:0px;']- - - - G L O B A L [&NB][&NB] M O D S - - - -[/p]
+  --+|[t width='100%'][tr][&_gmHead][/tr][tr][&_gmCells][/tr][/t]
+  --+|[br]
+  --<|
+
+  --:CAM_GM_BUTTONS|section;prefix;code;settingCode;header
+  --?"[&perCharacterOptions]" -inc "$[%4%]0$"|<
+  --~|array;fullrepeatingsection;_GMR;[&AMCharacterId];[%1%];global_[%2%]_name:global_[%2%]_active_flag;^~^
+  --?[@_GMR(length)] -lt 1|<
+  --&_gmB|
+  --%_gr|foreach;_GMR
+  --&_encIn|[&_gr(split,^~^,0)]
+  --?"[&_encIn]" -eq ""|CAM_GMB_NEXT
+  --&_gmColor|[&GAM_Button_Inactive_Color]
+  --?"[&_gr(split,^~^,1)]" -eq "1"|&_gmColor;[&GAM_Button_Active_Color]
+  -->CAM_ENC|
+  --&_gmB|+[rbutton:#ffffff:#[&_gmColor]:8px][&_encIn]::TOGGLE_GLOBAL_MOD;[%3%]~[&_enc][/rbutton][&SPACE]
+  --:CAM_GMB_NEXT|
+  --%|
+  --~|array;define;_GMR
+  --?[&_gmB(length)] -lt 1|<
+  --&_gmHead|+[td align='center'][b][%5%][/b][/td]
+  --&_gmCells|+[td align='center' valign='top'][&_gmB][/td]
+  --<|
+
+  --/|PC Attacks and Actions. Attacks that come from spells are left out unless listed in SpellsToKeepWithSuffix or SpellsToKeepNoSuffix.
+  --:CAM_PC_ATTACK_SECTION|
+  --&_list|
+  --~|array;fullrepeatingsection;_ATK;[&AMCharacterId];repeating_attack;atkname:spelldesc_link;^~^
+  --?[@_ATK(length)] -lt 1|<
+  --%_ar|foreach;_ATK
+  --&_encIn|[&_ar(split,^~^,0)]
+  --?"[&_encIn]" -eq ""|CAM_ATK_NEXT
+  --&_label|[&_encIn(totitlecase)]
+  --?"[&_ar(split,^~^,1)]" -eq ""|CAM_ATK_KEEP
+  --~_keep|array;indexof;SpellsToKeepWithSuffix;[&_encIn]
+  --?"[&_keep]" -ne "ArrayError"|&_label;+ [After Cast]
+  --?"[&_keep]" -ne "ArrayError"|CAM_ATK_KEEP
+  --~_keep|array;indexof;SpellsToKeepNoSuffix;[&_encIn]
+  --?"[&_keep]" -eq "ArrayError"|CAM_ATK_NEXT
+  --:CAM_ATK_KEEP|
+  --~_hy|string;replaceall; ;-;[&_encIn]
+  --?"[:PCMuleSet("[&_hy]")]" -eq "1"|CAM_ATK_MULE
+  -->CAM_ENC|
+  --&_list|+[rbutton][&_label]::EXEC_PC_ATTACK;[&_enc]|[&TargetSuffix][/rbutton][&SPACE]
+  --^CAM_ATK_NEXT|
+  --:CAM_ATK_MULE|
+  --&_list|+[button][&_label]::~[&pcabilitymulename]|[&_hy][/button][&SPACE]
+  --:CAM_ATK_NEXT|
+  --%|
+  --~|array;define;_ATK
+  -->CAM_EMIT|Attacks and Actions
+  --<|
+
+  --/|NPC action sections. Multiattack is shown as text. Attack rows ask for a target.
+  --:CAM_NPC_SECTION|section;handler;title
+  --&_list|
+  --~|array;fullrepeatingsection;_NPCR;[&AMCharacterId];[%1%];name:attack_flag:description;^~^
+  --?[@_NPCR(length)] -lt 1|<
+  --%_nr|foreach;_NPCR
+  --&_encIn|[&_nr(split,^~^,0)]
+  --?"[&_encIn]" -eq ""|CAM_NPCS_NEXT
+  --?"[&_encIn]" -inc "Multiattack"|CAM_NPCS_MULTI
+  --&_label|[&_encIn(totitlecase)]
+  --~_hy|string;replaceall; ;-;[&_encIn]
+  --?"[:NPCMuleSet("[&_hy]")]" -eq "1"|CAM_NPCS_MULE
+  -->CAM_ENC|
+  --?"[&_nr(split,^~^,1)]" -eq "on" -or "[&_nr(split,^~^,1)]" -eq "1"|CAM_NPCS_TARGET
+  --&_list|+[rbutton][&_label]::[%2%];[&_enc]|NONE[/rbutton][&SPACE]
+  --^CAM_NPCS_NEXT|
+  --:CAM_NPCS_TARGET|
+  --&_list|+[rbutton][&_label]::[%2%];[&_enc]|[&TargetSuffix][/rbutton][&SPACE]
+  --^CAM_NPCS_NEXT|
+  --:CAM_NPCS_MULE|
+  --&_list|+[button][&_label]::~[&sharednpcmacromulename]|[&_hy][/button][&SPACE]
+  --^CAM_NPCS_NEXT|
+  --:CAM_NPCS_MULTI|
+  --+Multiattack|[&_nr(split,^~^,2)] [br][br]
+  --:CAM_NPCS_NEXT|
+  --%|
+  --~|array;define;_NPCR
+  -->CAM_EMIT|[%3%]
+  --<|
+
+  --/|PC Bonus Actions, Reactions and Traits/Feats from the traits section.
+  --/|Two-Weapon Fighting is always a bonus action. Feats (source Feat, Epic Boon or Fighting Style) go to Traits/Feats.
+  --/|Other traits go to Bonus Actions or Reactions when their description says so, and to Traits/Feats otherwise.
+  --:CAM_PC_TRAIT_SECTIONS|
+  --?"[&showBonusActionsAndReactions]" -ne "1" -and "[&showPCFeats]" -ne "1"|<
+  --&_baList|
+  --&_raList|
+  --&_ftList|
+  --~|array;fullrepeatingsection;_TR;[&AMCharacterId];repeating_traits;name:source:source_type:description;^~^
+  --?"[&showBonusActionsAndReactions]" -eq "1"|>CAM_ADD_OPP_ATTACK_ROW
+  --?[@_TR(length)] -lt 1|CAM_TR_EMIT
+  --~|array;sort;_TR
+  --%_tr|foreach;_TR
+  --&_trName|[&_tr(split,^~^,0)]
+  --?"[&_trName]" -eq ""|CAM_TR_NEXT
+  --&_trSrc|[&_tr(split,^~^,1)]
+  --?"[&_trSrc]" -eq "_CAM_OPP_"|CAM_TR_OPP
+  --&_trType|[&_tr(split,^~^,2)]
+  --&_trDesc|[&_tr(split,^~^,3)]
+  --&_trDesc|[&_trDesc(replaceall,",)]
+  --&_encIn|[&_trName]
+  -->CAM_ENC|
+  --&_label|[&_trName(replaceall,:, - )]
+  --?"[&showBonusActionsAndReactions]" -ne "1"|CAM_TR_FEAT
+  --?"[&_trName]" -inc "Two-Weapon Fighting" -or "[&_trName]" -inc "Two Weapon Fighting"|CAM_TR_TWF
+  --?"[&_trType]" -eq "feat" -or "[&_trSrc]" -eq "feat"|CAM_TR_FEAT
+  --?"[&_trType]" -inc "epic boon" -or "[&_trSrc]" -inc "epic boon"|CAM_TR_FEAT
+  --?"[&_trType]" -inc "fighting style" -or "[&_trSrc]" -inc "fighting style"|CAM_TR_FEAT
+  --?"[&_trType]" -inc " feat" -and "[&_trType]" -ninc "feature"|CAM_TR_FEAT
+  --?"[&_trSrc]" -inc " feat" -and "[&_trSrc]" -ninc "feature"|CAM_TR_FEAT
+  --?"[&_trDesc]" -inc "bonus action"|CAM_TR_BA
+  --?"[&_trDesc]" -inc "as an action" -or "[&_trDesc]" -inc "can't take reaction" -or "[&_trDesc]" -inc "cannot take reaction"|CAM_TR_FEAT
+  --?"[&_trDesc]" -inc "without using your movement, action, or reaction"|CAM_TR_FEAT
+  --?"[&_trDesc]" -inc "reaction"|CAM_TR_RA
+  --:CAM_TR_FEAT|
+  --?"[&showPCFeats]" -ne "1"|CAM_TR_NEXT
+  --&_trMuleCheckNpc|1
+  -->CAM_TRAIT_BUTTON|
+  --&_ftList|+[&_trBtn]
+  --^CAM_TR_NEXT|
+  --:CAM_TR_BA|
+  --&_trMuleCheckNpc|0
+  -->CAM_TRAIT_BUTTON|
+  --&_baList|+[&_trBtn]
+  --^CAM_TR_NEXT|
+  --:CAM_TR_RA|
+  --&_trMuleCheckNpc|0
+  -->CAM_TRAIT_BUTTON|
+  --&_raList|+[&_trBtn]
+  --^CAM_TR_NEXT|
+  --:CAM_TR_TWF|
+  --&_baList|+[rbutton]Two-Weapon Fighting::TWO_WEAPON_FIGHTING[/rbutton][&SPACE]
+  --^CAM_TR_NEXT|
+  --:CAM_TR_OPP|
+  --?"[:PCMuleSet("Opportunity-Attack")]" -eq "1"|CAM_TR_OPP_MULE
+  --&_raList|+[rbutton]Opportunity Attack::OPP_ATTACK[/rbutton][&SPACE]
+  --^CAM_TR_NEXT|
+  --:CAM_TR_OPP_MULE|
+  --&_raList|+[button]Opportunity Attack::~[&pcabilitymulename]|Opportunity-Attack[/button][&SPACE]
+  --:CAM_TR_NEXT|
+  --%|
+  --:CAM_TR_EMIT|
+  --~|array;define;_TR
+  --&_list|[&_baList]
+  -->CAM_EMIT|Bonus Actions
+  --&_list|[&_raList]
+  -->CAM_EMIT|Reactions
+  --&_list|[&_ftList]
+  -->CAM_EMIT|Traits/Feats
+  --<|
+
+  --:CAM_ADD_OPP_ATTACK_ROW|
+  --~|array;add;_TR;Opportunity Attack^~^_CAM_OPP_^~^^~^
+  --<|
+
+  --/|Button for the trait in _trName into _trBtn. A mule ability named after the trait (text after a colon,
+  --/|spaces as hyphens or as spaces) becomes a sheet button; otherwise the button shows the trait card.
+  --:CAM_TRAIT_BUTTON|
+  --&_trShort|[&_trName]
+  --?"[&_trName]" -inc ":"|&_trShort;[&_trName(after,:)]
+  --~_trShort|string;trim;[&_trShort]
+  --~_trHy|string;replaceall; ;-;[&_trShort]
+  --&_trMule|[&pcabilitymulename]
+  --&_trPipe|[&_trHy]
+  --?"[:PCMuleSet("[&_trHy]")]" -eq "1"|CAM_TB_MULE
+  --&_trPipe|[&_trShort]
+  --?"[&_trName]" -inc ":" -and "[:PCMuleSet("[&_trShort]")]" -eq "1"|CAM_TB_MULE
+  --?"[&_trMuleCheckNpc]" -ne "1"|CAM_TB_CARD
+  --&_trMule|[&sharednpcmacromulename]
+  --&_trPipe|[&_trHy]
+  --?"[:NPCMuleSet("[&_trHy]")]" -eq "1"|CAM_TB_MULE
+  --&_trPipe|[&_trShort]
+  --?"[&_trName]" -inc ":" -and "[:NPCMuleSet("[&_trShort]")]" -eq "1"|CAM_TB_MULE
+  --:CAM_TB_CARD|
+  --&_trBtn|[rbutton][&_label]::EXEC_PC_TRAIT;[&_enc][/rbutton][&SPACE]
+  --<|
+  --:CAM_TB_MULE|
+  --&_trBtn|[button][&_label]::~[&_trMule]|[&_trPipe][/button][&SPACE]
+  --<|
+
+  --/|Spell slot table (PCs that track slots). The warlock pact slot level is labelled Pact.
+  --:CAM_SLOT_TABLE|
+  --?"[&trackPCSpellSlots]" -ne "1" -or "[&showPCSpellSlotList]" -ne "1"|<
+  --&_st1|
+  --&_st2|
+  --%_sl|1;9
+  --?[&A_lvl[&_sl]_slots_total] -lt 1|CAM_ST_NEXT
+  --&_stLabel|[&_sl]
+  --?"[&_sl]" -eq "[&PactLevel]"|&_stLabel;Pact [&_sl]
+  --&_st1|+[td align=center][b][i][&_stLabel][/i][/b][/td]
+  --&_st2|+[td align=center][&A_lvl[&_sl]_slots_expended][/td]
+  --:CAM_ST_NEXT|
+  --%|
+  --?[&_st1(length)] -lt 1|<
+  --+|[c][b]Available Spell Slots[/b][/c][t align=center width=100% border=1][tr][td][b]Level[/b][/td][&_st1][/tr][tr][td][b]Slots[/b][/td][&_st2][/tr][/t]
+  --<|
+
+  --/|One spell section (level 0 is cantrips). Spell buttons carry the list level, the name, a target (for attack
+  --/|and healing spells), the slot level (a query when there is a choice) and, for OGL heal macros, a Beacon query.
+  --:CAM_SPELL_SECTION|level
+  --&_ssL|[%1%]
+  --&_list|
+  --&_ssSec|repeating_spell-[&_ssL]
+  --?"[&_ssL]" -eq "0"|&_ssSec;repeating_spell-cantrip
+  --~|array;fullrepeatingsection;_SR;[&AMCharacterId];[&_ssSec];spellname:spellprepared:spellritual:spellcastingtime:spellconcentration:spelloutput:spellhealing:innate;^~^
+  --?[@_SR(length)] -lt 1|<
+  --~|array;sort;_SR
+  -->CAM_SLOT_CHOICES|
+  --&_prepCheck|1
+  --?"[&_ssL]" -eq "0" -or "[&skipPreppedSpellsCheck]" -eq "1"|&_prepCheck;0
+  --?[&SorcererLevel] -gt 0 -or [&WarlockLevel] -gt 0|&_prepCheck;0
+  --?"[&AMIsNPC]" -eq "1"|&_prepCheck;0
+  --?"[&AMIsNPC]" -eq "1" -and "[&skipNPCPrepCheck]" -ne "1" -and "[&_ssL]" -ne "0"|&_prepCheck;1
+  --&_sdWiz|0
+  --?"[&UseAMAShadowdarkSystem]" -eq "1" -and "[&AMClass]" -eq "Wizard"|&_sdWiz;1
+  --%_sr|foreach;_SR
+  --&_encIn|[&_sr(split,^~^,0)]
+  --?"[&_encIn]" -eq ""|CAM_SS_NEXT
+  --&_ssRitual|[&_sr(split,^~^,2)]
+  --?"[&_prepCheck]" -eq "1" -and "[&_sr(split,^~^,1)]" -ne "1" -and "[&_ssRitual]" -ne "Yes"|CAM_SS_NEXT
+  --?"[&_sdWiz]" -eq "1" -and "[&_sr(split,^~^,7)]" -eq "1"|CAM_SS_NEXT
+  --?"[&_ssHideNonRitual]" -eq "1" -and "[&_ssRitual]" -ne "Yes"|CAM_SS_NEXT
+  --&_label|[&_encIn(totitlecase)]
+  --&_ssSlot|[&_ssSlotNormal]
+  --?"[&_ssRitual]" -ne "Yes"|CAM_SS_LABEL
+  --&_ssSlot|[&_ssSlotRitual]
+  --:CAM_SS_LABEL|
+  --?"[&_ssRitual]" -eq "Yes"|&_label;+ [R]
+  --?"[&_sr(split,^~^,3)]" -inc "reaction"|&_label;+ [RA]
+  --?"[&_sr(split,^~^,3)]" -inc "bonus"|&_label;+ [BA]
+  --?"[&_sr(split,^~^,4)]" -inc "concentration=1"|&_label;+ [C]
+  --~_hy|string;replaceall; ;-;[&_encIn]
+  --?"[:SpellMuleSet("[&_hy]")]" -eq "1"|CAM_SS_MULE
+  -->CAM_ENC|
+  --&_ssHeal|[&_sr(split,^~^,6)]
+  --&_ssTarget|[&TargetSuffix]
+  --?"[&_sr(split,^~^,5)]" -eq "ATTACK" -or "[&_ssHeal]" -ne ""|CAM_SS_BEACON
+  --&_ssTarget|NONE
+  --:CAM_SS_BEACON|
+  --&_ssBeacon|
+  --?"[&CamBeaconMarkerName]" -ne "0" -or "[&_ssHeal]" -ninc "[&QB]"|CAM_SS_BUTTON
+  --&_ssBeacon|[&QB]Beacon Of Hope|No|Yes[&QE]
+  --:CAM_SS_BUTTON|
+  --&_list|+[rbutton][&_label]::EXEC_PC_SPELL;[&_ssL]|[&_enc]|[&_ssTarget]|[&_ssSlot]|[&_ssBeacon][/rbutton][&SPACE]
+  --^CAM_SS_NEXT|
+  --:CAM_SS_MULE|
+  --&_list|+[button][&_label]::~[&spellmulename]|[&_hy][/button][&SPACE]
+  --:CAM_SS_NEXT|
+  --%|
+  --~|array;define;_SR
+  --&_ssTitle|Level [&_ssL] Spells
+  --?"[&_ssL]" -eq "0"|&_ssTitle;Cantrips
+  -->CAM_EMIT|[&_ssTitle]
+  --<|
+
+  --/|Slot choices for spell level _ssL. Lists the levels from _ssL to 9 that have slots (and, for PCs, slots left).
+  --/|Sets _ssSlotNormal and _ssSlotRitual (a value or a query) and _ssHideNonRitual when a PC has no slot to cast with.
+  --:CAM_SLOT_CHOICES|
+  --&_ssSlotNormal|0
+  --&_ssSlotRitual|0
+  --&_ssHideNonRitual|0
+  --?"[&_ssL]" -eq "0"|<
+  --&_ssSlotNormal|[&_ssL]
+  --&_ssSlotRitual|As Ritual
+  --?"[&UseAMAShadowdarkSystem]" -eq "1" -and "[&AMClass]" -eq "Wizard"|<
+  --&_ssOpts|
+  --&_ssOne|
+  --=_ssCount|0
+  --=_ssTotal|0
+  --%_sc|[&_ssL];9
+  --?"[&trackPCSpellSlots]" -ne "1"|CAM_SC_ADD
+  --?[&A_lvl[&_sc]_slots_total] -lt 1|CAM_SC_NEXT
+  --=_ssTotal|[$_ssTotal.Raw] + 1
+  --?"[&AMIsNPC]" -ne "1" -and [&A_lvl[&_sc]_slots_expended] -lt 1|CAM_SC_NEXT
+  --:CAM_SC_ADD|
+  --&_ssOpts|+|[&_sc]
+  --&_ssOne|[&_sc]
+  --=_ssCount|[$_ssCount.Raw] + 1
+  --:CAM_SC_NEXT|
+  --%|
+  --?[$_ssCount.Raw] -gt 1|CAM_SC_QUERY
+  --?[$_ssCount.Raw] -eq 1|CAM_SC_SINGLE
+  --/|No usable slot: with no slots at these levels at all the spell is cast without one (NPC innate spells, Mystic Arcanum).
+  --/|With slots that are all spent, a PC only sees the spell when it is a ritual.
+  --&_ssSlotNormal|none
+  --?[$_ssTotal.Raw] -gt 0|&_ssHideNonRitual;1
+  --<|
+  --:CAM_SC_SINGLE|
+  --&_ssSlotNormal|[&_ssOne]
+  --&_ssSlotRitual|[&QB]Slot Level|As Ritual|[&_ssOne][&QE]
+  --<|
+  --:CAM_SC_QUERY|
+  --&_ssSlotNormal|[&QB]Slot Level[&_ssOpts][&QE]
+  --&_ssSlotRitual|[&QB]Slot Level|As Ritual[&_ssOpts][&QE]
+  --<|
+
+  --/|Custom actions: the character's own AM- abilities, then the shared macro mule abilities listed in an AMLIST ability.
+  --:CAM_CUSTOM_ACTIONS|
+  --&_list|
+  --&_amlId|
+  --~|array;define;_AB
+  --~|array;abilities;_AB;[&AMCharacterId];AM
+  --?[@_AB(length)] -lt 1|CAM_CA_EMIT
+  --%_ab|foreach;_AB
+  --&_abilName|[*O:[&_ab]:ability:name]
+  --?"[&_abilName]" -eq "AMLIST" -or "[&_abilName]" -eq "AM_SHARED_LIST"|&_amlId;[&_ab]
+  --?"[&_abilName(0,3)]" -ne "AM-"|CAM_CA_NEXT
+  --&_list|+[button][&_abilName(replaceall,-, )]::~[&AMCharacterId]|[&_abilName][/button][&SPACE]
+  --:CAM_CA_NEXT|
+  --%|
+  --~|array;define;_AB
+  --?"[&_amlId]" -eq ""|CAM_CA_EMIT
+  --?"[&sharedmacromulename]" -eq "" -or "[&sharedmacromulename]" -eq "none"|CAM_CA_EMIT
+  --&_amlText|[*O:[&_amlId]:ability:action]
+  --?"[&_amlText]" -eq ""|&_amlText;[*O:[&_amlId]:ability:description]
+  --?"[&_amlText]" -eq ""|CAM_CA_EMIT
+  -->CAM_LOAD_MULE|[&sharedmacromulename];MacroMuleSet
+  --&_amlSafe|[&_amlText(replaceall,;,&&&)]
+  --~|array;fromstring;_AML;&&&;[&_amlSafe]
+  --?[@_AML(length)] -lt 1|CAM_CA_EMIT
+  --%_am|foreach;_AML
+  --~_amName|string;trim;[&_am]
+  --?"[&_amName]" -eq ""|CAM_AML_NEXT
+  --~_amHy|string;replaceall; ;-;[&_amName]
+  --&_amPipe|[&_amHy]
+  --?"[:MacroMuleSet("[&_amHy]")]" -eq "1"|CAM_AML_ADD
+  --&_amPipe|[&_amName]
+  --?"[:MacroMuleSet("[&_amName]")]" -ne "1"|CAM_AML_NEXT
+  --:CAM_AML_ADD|
+  --&_list|+[button][&_amName]::~[&sharedmacromulename]|[&_amPipe][/button][&SPACE]
+  --:CAM_AML_NEXT|
+  --%|
+  --~|array;define;_AML
+  --~|hashtable;clear;MacroMuleSet
+  --:CAM_CA_EMIT|
+  -->CAM_EMIT|Custom Actions
+  --<|
+
+  --/|Drop the large tables before the menu is stashed for reentry
+  --:CAM_CLEANUP|
+  --~|hashtable;clear;PCMuleSet
+  --~|hashtable;clear;NPCMuleSet
+  --~|hashtable;clear;SpellMuleSet
+  --&_list|
+  --&_baList|
+  --&_raList|
+  --&_ftList|
+  --&_gmHead|
+  --&_gmCells|
+  --&_gmB|
+  --&CharSummaryText|
+  --<|
+
+  --/|=========================================================================================================
+  --/|Status markers
+
+  --:ADD_STATUS_MARKER|Token_ID;Status Marker;Count
+  -->REMOVE_STATUS_MARKER|[%1%];[%2%]
+  --~|array;statusmarkers;Conditions;[%1%]
+  --&_toAdd|[%2%]
+  --?"[%3%]" -ne "" -and "[%3%]" -ne "0"|&_toAdd;[%2%]@[%3%]
+  --~|array;add;Conditions;[&_toAdd]
+  --~_newConditions|array;stringify;Conditions
+  --#parameterdelimiter|$
+  --~_newConditions|string$replaceall$;$,$[&_newConditions]
+  --#parameterdelimiter|;
+  --!t:[%1%]|statusmarkers:[&_newConditions]
+  --<|
+
+  --:REMOVE_STATUS_MARKER|Token_ID;Status Marker
+  -->CHECK_STATUS_MARKER|[%1%];[%2%];_markerExists;_markerCounter
+  --?[&_markerExists] -eq 0|<
+  --~|array;statusmarkers;Conditions;[%1%]
+  --?[&_markerCounter] -eq 0|&_toCheckFor;[%2%]|&_toCheckFor;[%2%]@[&_markerCounter]
+  --~_hasCondition|array;indexof;Conditions;[&_toCheckFor]
+  --?"[&_hasCondition]" -eq "ArrayError"|<
+  --~|array;remove;Conditions;[&_toCheckFor]
+  --~_newConditions|array;stringify;Conditions
+  --#parameterdelimiter|$
+  --~_newConditions|string$replaceall$;$,$[&_newConditions]
+  --#parameterdelimiter|;
+  --!t:[%1%]|statusmarkers:[&_newConditions]
+  --<|
+
+  --:CHECK_STATUS_MARKER|TokenID;MarkerToFind;Exists;Counter
+  --&[%3%]|0
+  --&[%4%]|0
+  --~|array;statusmarkers;Conditions;[%1%]
+  --?"[@Conditions(length)]" -eq "undefined array" -or "[@Conditions(length)]" -eq "0"|<
+  --&_foundMarker|
+  --%_csm|foreach;Conditions
+  --?"[&_csm(before,@)]" -eq "[%2%]"|&_foundMarker;[&_csm]
+  --%|
+  --?"[&_foundMarker]" -eq ""|<
+  --&[%3%]|1
+  --?"[&_foundMarker]" -ninc "@"|<
+  --&[%4%]|[&_foundMarker(after,@)]
+  --<|
+
+  --/|=========================================================================================================
+  --/|Token detection and error reports
+
+  --:GET_CONTROLLED_TOKENS_FROM_PAGETOKENS|returnVar
+  --~|array;pagetokens;_FCT_Tokens;[*C:playerpageid];pc
+  --?"[@_FCT_Tokens(length)]" -eq "undefined array" -or "[@_FCT_Tokens(length)]" -eq "0"|<
+  --%_fct|foreach;_FCT_Tokens
+  --&_FCT_CHAR|[*[&_fct]:t-represents]
+  --?"[&_FCT_CHAR]" -eq ""|GCT_NEXT
+  --?"[*[&_fct]:t-name]" -eq "AoEControlToken"|GCT_NEXT
+  --?"[*O:[&_FCT_CHAR]:character:name]" -eq "AoEControlToken"|GCT_NEXT
+  --?"[*O:[&_FCT_CHAR]:character:controlledby]" -ninc "[&SendingPlayerID]" -and "[*O:[&_FCT_CHAR]:character:controlledby]" -ninc "all"|GCT_NEXT
+  --?"[&[%1%]]" -eq ""|&[%1%];[&_fct]|&[%1%];+,[&_fct]
+  --:GCT_NEXT|
+  --%|
+  --~|array;define;_FCT_Tokens
+  --<|
+
+  --:REPORT_INVALID_ACTION_MENU_TOKEN|
+  --#whisper|self
+  --+Invalid Token|Select a PC or NPC with a D&D 5e character sheet. Utility tokens (such as SmartAoE control tokens) cannot use the Action Menu.
+  --X|
+
+  --:REPORT_NEED_SELECTED_TOKEN|
+  --#whisper|self
+  --+No Token Selected|You need to have a single token selected in order to use the 5E Character Action Menu.
+  --X|
+
+  --:REPORT_BAD_SC_VERSION|
+  --#whisper|self
+  --+NOTE|This version of the 5E Character action Menu requires ScriptCards version 4.0.0 or higher. Please update your SC installation.
+  --X|
+
+  --:REPORT_MULTIPLE_SELECTED_TOKEN|
+  --#whisper|self
+  --+Multiple Tokens Selected|You need to have a single token selected in order to use the 5E Character Action Menu.
+  --X|
+
+  --:REPORT_NO_TOKENS_ON_PAGE|
+  --#whisper|self
+  --+No Controlled Tokens|You do not appear to have any tokens on this page under your control.
+  --X|
+
+  --:REPORT_MULTIPLE_POSSIBLE_TOKENS|
+  --#whisper|self
+  --+Multiple Tokens|You appear to have more than one controlled token on this page. You will need to select a token manually to use the 5E Character Action Menu
+  --X|
+
+  --:YOU_CANNOT_DO_THAT|
+  --#hidecard|0
+  --#whisper|self
+  --#title|You Can't Do That!
+  --#emotetext|
+  --#emotestate|hidden
+  --#leftsub|
+  --#rightsub|
+  --+|Only the player who opened this Action Menu can use its buttons.
+  --X|
+}}
