@@ -3,6 +3,32 @@ ScriptCards Roll20 API Script Changelog
 Ideas:
 - Immediate mode variable referencing (handing variables on the back end so translation doesn't mess with the values)
 
+v 4.0.2:
+  - Added the orderofoperations setting (also pemdas, bodmas, bidmas, bedmas and gemdas). It is off (0) by default, so existing scripts are unaffected. With --#orderofoperations|1, roll expressions follow standard math precedence instead of strictly left to right: parentheses (which can be nested), then ^, then * / \ %, then + -. For example, 2 + 3 * 4 is 14 instead of 20.
+  - With orderofoperations on, ^ is an exponent operator (2^4 is 16). It groups from the right, so 2^3^2 is 512.
+  - With orderofoperations on, a math function such as {FLOOR} applies to everything to its left inside its own parentheses: 2 + 3 * 1.5 {FLOOR} is 6, and 2 + 3 * (1.5 {FLOOR}) is 5.
+  - With orderofoperations on, .Base is still the dice part of a roll, worked out with the same precedence.
+  - Fixed --#disablerollprocessing|1 causing a JavaScript error for every roll while it was on. A roll assignment (--=) still leaves its variable unchanged, but no longer logs an error. An inline roll ([=...]) is now replaced with nothing; previously the error stopped the whole line from being processed.
+  - Fixed integer division by a negative number dropping the \ operator: 10 \ -3 was worked out as 10 + -3 = 7. It is now -4 (or -3 with --#roundup|1).
+  - Fixed flavor text containing parentheses being cut off when a roll is displayed: [Fire (magic)] was shown as [Fire ].
+  - Fixed scripts that contain a ${ ... $} literal block dropping their first statement and losing the last character of their last statement. For example, --+|FirstLine --+|A${B$}C --+|LastLine showed only ABC and LastLin.
+  - Fixed a script with a ${ that has no matching $} stopping with a JavaScript error. It now logs an error that names the problem.
+  - Fixed a state reference ([*G:Key:Subkey]) to a key that doesn't exist causing a JavaScript error. It now returns StateObjectReferenceError, as a missing top-level key already did.
+  - Fixed the error logged for a GOTO (--^) to an undefined label causing a JavaScript error of its own.
+  - Added the usecasesensitiveincludes setting, off (0) by default. The (includes,...) and (indexof,...) string modifiers have always ignored capitalization, unlike (contains,...) and (lastindexof,...). With --#usecasesensitiveincludes|1 they are case sensitive, and only the i versions (iincludes, iindexof, icontains, ilastindexof) ignore capitalization. With it off, existing scripts behave as before.
+  - Fixed GOSUB (-->) parameters always being split at ; even when --#parameterdelimiter set a different delimiter. This applies to GOSUB actions in --? and --c too. A trailing delimiter (-->Proc|a;) now passes an empty last parameter.
+  - Fixed \\| (an escaped |) not working in --c (case) values and labels, and in --!t token modification values.
+  - Fixed emphasis dice (XdYe). With two dice the same distance from the middle, the higher one is now kept, as documented (a 5 and a 15 on a d20 keep the 15). With three or more dice, exactly one die is kept and the others are listed as dropped dice.
+  - Fixed the dynamic lighting refresh after --!t and --!o changes having no effect, because no page was passed to it.
+  - Fixed replaceall (both the [&Var(replaceall,find,with)] modifier and string;replaceall) replacing text it had already inserted: aabb with ab replaced by a gave ab instead of aab. Each occurrence in the original text is now replaced once. A replacement that contains the search text is now allowed; previously it did nothing.
+  - Fixed a for...next loop whose start is already past its end (--%i|5;1, or --%i|1;5;-1) running its body once. The body is now skipped.
+  - Fixed a loop step of 0 being reported as "loop initialization contains non-numeric values". It now logs "cannot use loop step of 0".
+  - Fixed dice formulas that can never finish hanging the API sandbox: unique dice with fewer possible results than dice (4u6r<3), a reroll range that covers every result (1d6r<6), and an explosion on every result (1d6!>1 or 1d1!). Each now stops after 10000 tries and logs a warning. A real roll never needs that many.
+  - Faster repeating section reads. array;fromrepeatingsection, array;fullrepeatingsection and hash;fromrepeatingsection read the character's attributes once, instead of once per row. --Rfirst, --Rbyindex, --Rbysectionid and [*R:charid:section:index:field] read them once instead of three times, and --Rfind and --Rsearch once instead of twice.
+  - Comment lines (--/) no longer resolve the references in their text, which could mean reading character sheets. They still do when debug is on (the debug log shows the resolved text) and when the comment contains an inline roll ([=...]), which can set a variable.
+  - Smaller speedups: output lines with no [ skip the inline formatting pass, each statement's tag is found without splitting the whole line, and string;stripchars removes each character in one pass.
+  - SC_VERSION_NUMERIC is now 400020.
+
 v 4.0.1:
   - Code blocks can now be nested and can contain loops. Before the script runs, ScriptCards pairs each block start (--?...|[ or --]|[) with its own --]| line, so a skipped block ends at its matching --]| even when it contains other blocks. An else block (--]|[) now runs only when its own block was skipped; previously an else after a nested block could run as well.
   - Leaving a loop early (--%!|, %! or % as a conditional or case action, or a while loop whose condition starts false) now continues after that loop's own --%| line, even when a nested loop comes first. Previously it stopped at the next --%| line, which could be an inner loop's.
